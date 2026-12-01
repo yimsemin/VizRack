@@ -1,5 +1,5 @@
 #!/bin/sh
-# 보호 브랜치에 직접 커밋하면, 비밀값으로 보이는 파일·문자열이 staged에 있으면, 그리고 noreply 이메일이 요구되는 프로젝트에서 다른 이메일이면 커밋을 막는다. Node 등 런타임이 필요 없다.
+# 보호 브랜치에 직접 커밋하면, 비밀값으로 보이는 파일·문자열이 staged에 있으면, 작성자·커미터가 AI 계정이면, 그리고 noreply 이메일이 요구되는 프로젝트에서 다른 이메일이면 커밋을 막는다. Node 등 런타임이 필요 없다.
 # 오탐이면 해당 줄·파일을 고치거나 사용자에게 알린다. 우회(--no-verify)는 사용자만 결정한다.
 # 활성화: git config core.hooksPath .githooks
 
@@ -15,6 +15,16 @@ if [ "$(git config --get ysm.requireNoreply)" = "true" ]; then
       ;;
   esac
 fi
+
+# 작성자·커미터가 AI 계정이면 막는다. 사람 이름과 겹치지 않게 이름 전체나 AI 서비스의 noreply 주소가 같을 때만 해당한다.
+for who in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
+  ident="$(git var "$who" 2>/dev/null)" || continue
+  if printf '%s' "$ident" | grep -qiE '^(claude|claude code|codex|copilot|chatgpt|cursor agent) <|<noreply@(anthropic|openai)\.com>'; then
+    echo "작성자 또는 커미터가 AI 계정이다: ${ident%>*}>" >&2
+    echo "본인 이름과 이메일로 바꾼다: git config --local user.name <이름>, git config --local user.email <이메일>" >&2
+    exit 1
+  fi
+done
 
 # 보호 브랜치(main·master·develop)에는 직접 커밋하지 않는다. 첫 커밋은 허용한다.
 # main 직행은 AGENTS.md에 `<!-- ysm:direct-main -->` 줄이 있는 프로젝트만 허용한다(develop은 예외 없음).
@@ -34,7 +44,7 @@ esac
 
 # 검사할 변경을 읽지 못하면 통과시키지 않는다.
 unreadable() { echo "staged 변경을 읽지 못해 비밀값을 검사할 수 없다. 커밋하지 않는다." >&2; exit 1; }
-files="$(git diff --cached --name-only --diff-filter=ACM)" || unreadable
+files="$(git diff --cached --name-only --diff-filter=ACMR)" || unreadable
 bad_files="$(printf '%s\n' "$files" | grep -E '(^|/)(\.env(\..+)?|id_rsa|id_ed25519|[^/]+\.(pem|key|p12|pfx))$' | grep -vE '\.env\.(example|sample)$')"
 if [ -n "$bad_files" ]; then
   echo "비밀 파일로 보이는 파일은 커밋할 수 없다:" >&2
@@ -43,7 +53,7 @@ if [ -n "$bad_files" ]; then
   exit 1
 fi
 
-pattern='(ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
+pattern='(ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)'
 # 텍스트 변환기(예: Git for Windows의 PDF 변환)가 실패하면 diff 전체가 멈추므로 쓰지 않는다.
 changes="$(git diff --cached -U0 --no-color --no-ext-diff --no-textconv)" || unreadable
 hits="$(printf '%s\n' "$changes" | grep -aE '^\+[^+]' | grep -aE "$pattern")"
