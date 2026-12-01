@@ -17,6 +17,8 @@ add_library(vizrack_builtin_core STATIC
     src/builtin/art_visualizer_engine.h
     src/builtin/campfire_engine.cpp
     src/builtin/campfire_engine.h
+    src/builtin/cumulative_spectrum_engine.cpp
+    src/builtin/cumulative_spectrum_engine.h
     src/builtin/draw_list.cpp
     src/builtin/draw_list.h
     src/builtin/oscilloscope_engine.cpp
@@ -96,6 +98,8 @@ add_executable(VizRack WIN32
     src/ui/art_visualizer_view.h
     src/ui/campfire_view.cpp
     src/ui/campfire_view.h
+    src/ui/cumulative_spectrum_view.cpp
+    src/ui/cumulative_spectrum_view.h
     src/ui/gdi_back_buffer.cpp
     src/ui/gdi_back_buffer.h
     src/ui/gdi_draw_list_renderer.cpp

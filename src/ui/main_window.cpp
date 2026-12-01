@@ -121,6 +121,7 @@ std::wstring MainWindow::localizedPluginName(const PluginDefinition& definition)
     if (definition.id == "builtin-joydivision") return trw(Str::PluginNameJoyDivision);
     if (definition.id == "builtin-starguitar") return trw(Str::PluginNameStarGuitar);
     if (definition.id == "builtin-rhythmripple") return trw(Str::PluginNameRhythmRipple);
+    if (definition.id == "builtin-cumulative-spectrum") return trw(Str::PluginNameCumulativeSpectrum);
     return fromUtf8(definition.displayName);
 }
 

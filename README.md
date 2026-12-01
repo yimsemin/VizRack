@@ -31,6 +31,8 @@ keeps going even after you close VizRack.
 - **Star Guitar** — a rhythmic, horizontally-scrolling parallax landscape driven
   by the music's frequency bands
 - **Rhythm Ripple** — rain falling on a still puddle in time with the beat
+- **Cumulative Spectrum** — average the frequency balance of your playback,
+  compare it with a fixed reference, and read exact values by hovering over a band
 - **Optional external visualizers** — install mvMeter2 or AnSpec to switch to the
   metering screen you prefer
 - **Window settings for listening** — always on top, hidden border and opacity
@@ -62,6 +64,7 @@ Choose `More info > Run anyway` only when you trust where the file came from.
 | Drag / mouse wheel (Classic Cascade) | Rotate the surface / change perspective |
 | Left-click (Rhythm Ripple) | Drop a ripple at the cursor |
 | Right-click > Sync delay (Rhythm Ripple) | Delay music-triggered ripples by 0–300 ms in 50 ms steps |
+| Right-click (Cumulative Spectrum) | Pause, resume, or reset the analysis and choose a reference or frequency-region guide |
 | `F10` or tap `Alt` | Open the menu while the border is hidden |
 
 The `View` menu changes always-on-top, hidden border, overlay text visibility,
