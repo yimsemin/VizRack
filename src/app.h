@@ -71,6 +71,7 @@ private:
     std::unique_ptr<MainWindow> window_;
     std::atomic<uint32_t> sampleRate_{48000};
     bool portableWritable_{false};
+    bool preserveSettingsFile_{false};
     bool pluginSelectionNeeded_{false};
     bool captureStarted_{false};
     std::string activeBuiltInPluginId_;

@@ -23,7 +23,7 @@ keeps going even after you close VizRack.
 - **Art visualizer** — six scenes and six palettes that react to the low / mid /
   high bands and the stereo movement of the music
 - **Oscilloscope** — left/right channel waveforms and the last ~15 seconds of the
-  level history
+  level history, with 15 / 30 / 60 / 120 FPS in its right-click menu
 - **Campfire** — a calm fire whose embers lift on transients and whose flames
   lean with the stereo image
 - **Classic Cascade / Joy Division** — a time-depth spectrum cascade, drawn as
@@ -33,8 +33,7 @@ keeps going even after you close VizRack.
 - **Rhythm Ripple** — rain falling on a still puddle in time with the beat
 - **Optional external visualizers** — install mvMeter2 or AnSpec to switch to the
   metering screen you prefer
-- **Window settings for listening** — always on top, hidden border, opacity and a
-  15 / 30 / 60 / 120 FPS control
+- **Window settings for listening** — always on top, hidden border and opacity
 
 ## Getting started
 
@@ -62,6 +61,7 @@ Choose `More info > Run anyway` only when you trust where the file came from.
 | Right-click | Current screen and window settings |
 | Drag / mouse wheel (Classic Cascade) | Rotate the surface / change perspective |
 | Left-click (Rhythm Ripple) | Drop a ripple at the cursor |
+| Right-click > Sync delay (Rhythm Ripple) | Delay music-triggered ripples by 0–300 ms in 50 ms steps |
 | `F10` or tap `Alt` | Open the menu while the border is hidden |
 
 The `View` menu changes always-on-top, hidden border, overlay text visibility,
@@ -99,6 +99,9 @@ with VizRack.
 If the problem persists, check `data\logs\vizrack.log`. A crash may also leave a
 `data\crash-*.dmp` file next to it.
 
+If VizRack opens a settings file with an unsupported format version, it runs
+with temporary defaults and keeps the original file.
+
 ## Portable storage and audio handling
 
 Settings, plug-in locations and logs are all stored in the `data` folder next to
@@ -124,7 +127,18 @@ writes them to the log.
 
 You need the **Desktop development with C++** workload of Visual Studio Build
 Tools 2026, the Windows SDK, CMake 4.2 or newer and Git, plus a local Steinberg
-VST 3 SDK checkout. From a Developer PowerShell:
+VST 3 SDK checkout. From a Developer PowerShell, restore the pinned SDK once:
+
+```powershell
+git clone --branch v3.8.1_build_84 --recurse-submodules https://github.com/steinbergmedia/vst3sdk.git external/vst3sdk
+```
+
+An existing checkout at the same revision can be supplied with
+`-DVIZRACK_VST3_SDK_PATH=<path>` when configuring. For a local checkout whose
+submodules are missing, run `git submodule update --init --recursive` from
+that SDK directory. The build checks the SDK commit and submodule revisions.
+
+Build and verify:
 
 ```powershell
 cmake --preset vs2026-x64

@@ -23,8 +23,8 @@ ctest --preset release
 out\build\vs2026-x64\Release\VizRack.exe --smoke-test   # opens, self-closes, exit 0
 ```
 
-- The VST3 SDK builds from the local `external/vst3sdk` checkout (pinned
-  `v3.8.1_build_84`), not FetchContent.
+- Restore the local VST3 SDK with the clone command under “Building and
+  packaging” in [README.md](README.md).
 - Tests are one file, `tests/test_main.cpp`, with a hand-rolled `CHECK`. Add a case
   as a function and call it from `main()`.
 - No CI, no clang-tidy/clang-format. Warnings are `/W4 /permissive-` — keep the

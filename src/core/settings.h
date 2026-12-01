@@ -51,6 +51,7 @@ struct Settings {
 struct SettingsLoadResult {
     Settings value;
     bool loaded{false};
+    bool preserveFile{false};
     std::string warning;
 };
 
