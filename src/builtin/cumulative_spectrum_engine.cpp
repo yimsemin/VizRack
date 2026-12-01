@@ -275,7 +275,7 @@ CumulativeSpectrumEngine::Plot CumulativeSpectrumEngine::buildFrame(
     output.addVerticalGradient(0, 0, width, height, color(0x101C2A), color(0x0A111B));
     const auto regions = frequencyRegions(regionGuide_);
     const float footer = regions.empty() ? 33.0f : 53.0f;
-    Plot plot{width >= 240.0f && height >= 176.0f, 52.0f, 84.0f, width - 20.0f, height - footer};
+    Plot plot{width >= 240.0f && height >= 176.0f, 56.0f, 94.0f, width - 20.0f, height - footer};
     if (!plot.visible) return plot;
     const float chartWidth = plot.right - plot.left;
     const float chartHeight = plot.bottom - plot.top;
@@ -315,7 +315,7 @@ CumulativeSpectrumEngine::Plot CumulativeSpectrumEngine::buildFrame(
     for (size_t i = 0; i < regions.size(); ++i) {
         const float start = plot.xForHz(regions[i].lowHz);
         const float end = plot.xForHz(regions[i].highHz);
-        output.addFillRectangle(start, plot.bottom + 26.0f, end - start, 19.0f,
+        output.addFillRectangle(start, plot.bottom + 26.0f, end - start, 22.0f,
                                 color(i % 2 == 0 ? 0x1F3545 : 0x172A37));
         if (i > 0) output.addLine(start, plot.top, start, plot.bottom, color(0x8DACBE, 110), 1.0f);
     }

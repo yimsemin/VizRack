@@ -19,6 +19,7 @@ _A cumulative spectrum for listening sessions, cleaner music response in Star Gu
 
 ### Fixed
 
+- **Built-in overlays.** Text is larger and scales with the display. Captions and spectrum labels fit more cleanly in narrow windows.
 - **Star Guitar.** New rises bring in scenery, and the sky responds more selectively to high frequencies.
 - **Rhythm Ripple.** Sync delay starts at the detected hit, and near-simultaneous band detections share a ripple.
 - **Stereo response.** Star Guitar and Rhythm Ripple react to sounds that cancel when mixed to mono.

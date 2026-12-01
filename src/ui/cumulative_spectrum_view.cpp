@@ -169,18 +169,19 @@ void CumulativeSpectrumView::updateSamples() {
 
 void CumulativeSpectrumView::drawOverlay(HDC dc, float width) const {
     Gdiplus::Graphics graphics(dc);
+    scaleOverlay(graphics, overlayScale(hwnd_));
     Gdiplus::Font title = overlayTitleFont();
     Gdiplus::Font smallFont = overlaySmallFont();
     Gdiplus::SolidBrush bright(Gdiplus::Color(255, 231, 241, 248));
     Gdiplus::SolidBrush dim(Gdiplus::Color(255, 164, 186, 202));
     const auto name = overlayCaps(trw(Str::PluginNameCumulativeSpectrum));
-    graphics.DrawString(name.c_str(), -1, &title, {18.0f, 11.0f}, &bright);
-    if (width >= 380.0f) {
-        const auto hint = trw(Str::HintRightClickOptions);
+    graphics.DrawString(name.c_str(), -1, &title, {12.0f, 11.0f}, &bright);
+    const auto hint = trw(Str::HintRightClickOptions);
+    if (overlayTextWidth(graphics, name, title) + overlayTextWidth(graphics, hint, smallFont) + 48.0f <= width) {
         Gdiplus::StringFormat right;
         right.SetAlignment(Gdiplus::StringAlignmentFar);
         graphics.DrawString(hint.c_str(), -1, &smallFont,
-                            {width - 192.0f, 14.0f, 174.0f, 18.0f}, &right, &dim);
+                            {width - 12.0f, 14.0f}, &right, &dim);
     }
 }
 
@@ -188,6 +189,7 @@ void CumulativeSpectrumView::drawReadout(
     HDC dc, const builtin::CumulativeSpectrumEngine::Plot& plot, float width) const {
     using Engine = builtin::CumulativeSpectrumEngine;
     Gdiplus::Graphics graphics(dc);
+    scaleOverlay(graphics, overlayScale(hwnd_));
     Gdiplus::Font title = overlayTitleFont();
     Gdiplus::Font smallFont = overlaySmallFont();
     Gdiplus::SolidBrush text(Gdiplus::Color(255, 211, 230, 240));
@@ -196,43 +198,51 @@ void CumulativeSpectrumView::drawReadout(
     const auto elapsed = std::format(L"{:02}:{:02}:{:02}", seconds / 3600,
                                      seconds / 60 % 60, seconds % 60);
     const auto time = std::vformat(trw(Str::CumulativeSpectrumTime), std::make_wformat_args(elapsed));
-    graphics.DrawString(time.c_str(), -1, &title, {18.0f, 39.0f}, &text);
+    graphics.DrawString(time.c_str(), -1, &title, {12.0f, 36.0f}, &text);
 
     const auto status = trw(engine_.paused() ? Str::CumulativeSpectrumPaused
                             : engine_.hasData() ? Str::CumulativeSpectrumRunning
                                                 : Str::CumulativeSpectrumWaiting);
     Gdiplus::StringFormat right;
     right.SetAlignment(Gdiplus::StringAlignmentFar);
-    graphics.DrawString(status.c_str(), -1, &smallFont, {174.0f, 42.0f, width - 192.0f, 18.0f},
-                        &right, &muted);
+    const float lineHeight = smallFont.GetHeight(&graphics) + 2.0f;
+    const float statusWidth = overlayTextWidth(graphics, status, smallFont);
+    const bool statusFits = overlayTextWidth(graphics, time, title) + statusWidth + 36.0f <= width;
+    graphics.DrawString(status.c_str(), -1, &smallFont,
+                        {width - 12.0f, statusFits ? 38.0f : 60.0f}, &right, &muted);
     if (!plot.visible) return;
 
-    for (size_t i = 0; i < plot.levelY.size(); ++i) {
+    const size_t levelStep = plot.levelY[1] - plot.levelY[0] >= lineHeight ? 1 : 2;
+    for (size_t i = 0; i < plot.levelY.size(); i += levelStep) {
         const int db = Engine::kLevelTicks[i];
         const auto level = std::vformat(trw(Str::CumulativeSpectrumDecibels),
                                         std::make_wformat_args(db));
         graphics.DrawString(level.c_str(), -1, &smallFont,
-                            {0.0f, plot.levelY[i] - 8.0f, plot.left - 6.0f, 18.0f},
+                            {plot.left - 3.0f, plot.levelY[i] - lineHeight / 2.0f},
                             &right, &muted);
     }
     Gdiplus::StringFormat center;
     center.SetAlignment(Gdiplus::StringAlignmentCenter);
-    for (size_t i = 0; i < plot.frequencyX.size(); ++i) {
-        const int hz = Engine::kFrequencyTicks[i];
+    const auto frequencyLabel = [](int hz) {
         const auto value = hz < 1000 ? std::to_wstring(hz) : std::format(L"{:.3g}", hz / 1000.0);
-        const auto frequency = std::vformat(
-            trw(hz < 1000 ? Str::CumulativeSpectrumHertz : Str::CumulativeSpectrumKilohertz),
-            std::make_wformat_args(value));
-        if (i == plot.frequencyX.size() - 1) {
-            graphics.DrawString(frequency.c_str(), -1, &smallFont,
-                                {width - 90.0f, plot.bottom + 6.0f, 85.0f, 18.0f},
-                                &right, &muted);
-        } else if (i % 2 == 0 || width >= 400.0f) {
-            graphics.DrawString(frequency.c_str(), -1, &smallFont,
-                                {plot.frequencyX[i] - 36.0f, plot.bottom + 6.0f, 72.0f, 18.0f},
-                                &center, &muted);
-        }
+        return std::vformat(trw(hz < 1000 ? Str::CumulativeSpectrumHertz : Str::CumulativeSpectrumKilohertz),
+                            std::make_wformat_args(value));
+    };
+    const auto lastLabel = frequencyLabel(Engine::kFrequencyTicks.back());
+    const float lastLabelRight = width - 5.0f;
+    const float lastLabelLeft = lastLabelRight - overlayTextWidth(graphics, lastLabel, smallFont);
+    const float frequencyY = plot.bottom + 4.0f;
+    float previousRight = 0.0f;
+    for (size_t i = 0; i + 1 < plot.frequencyX.size(); ++i) {
+        const auto frequency = frequencyLabel(Engine::kFrequencyTicks[i]);
+        const float x = plot.frequencyX[i];
+        const float halfWidth = overlayTextWidth(graphics, frequency, smallFont) / 2.0f;
+        if (x - halfWidth < previousRight || x + halfWidth + 6.0f > lastLabelLeft) continue;
+        graphics.DrawString(frequency.c_str(), -1, &smallFont, {x, frequencyY}, &center, &muted);
+        previousRight = x + halfWidth + 6.0f;
     }
+    graphics.DrawString(lastLabel.c_str(), -1, &smallFont,
+                        {lastLabelRight, frequencyY}, &right, &muted);
     const auto regions = Engine::frequencyRegions(engine_.regionGuide());
     const auto regionCenter = [&](size_t index) {
         return (plot.xForHz(regions[index].lowHz) + plot.xForHz(regions[index].highHz)) * 0.5f;
@@ -245,26 +255,26 @@ void CumulativeSpectrumView::drawReadout(
         const float rightEdge = i + 1 < regions.size()
                                     ? (regionCenter(i + 1) + midpoint) * 0.5f : plot.right;
         const float halfWidth = std::min(midpoint - left, rightEdge - midpoint);
-        Gdiplus::RectF bounds;
-        graphics.MeasureString(name.c_str(), -1, &smallFont, {0.0f, 0.0f}, &bounds);
-        if (bounds.Width > 2.0f * halfWidth) continue;
+        if (overlayTextWidth(graphics, name, smallFont) > 2.0f * halfWidth) continue;
         graphics.DrawString(name.c_str(), -1, &smallFont,
-                            {midpoint - halfWidth, plot.bottom + 27.0f, 2.0f * halfWidth, 18.0f},
-                            &center, &text);
+                            {midpoint, plot.bottom + 26.0f}, &center, &text);
     }
     const auto source = trw(kSourceLabels[static_cast<size_t>(reference_)]);
     Gdiplus::StringFormat label;
-    label.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+    label.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
     label.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
     Gdiplus::SolidBrush amber(Gdiplus::Color(255, 255, 199, 133));
-    const bool showScale = reference_ != Reference::none && width >= 480.0f;
-    const float sourceWidth = width - (showScale ? 173.0f : 36.0f);
-    graphics.DrawString(source.c_str(), -1, &smallFont, {18.0f, 61.0f, sourceWidth, 19.0f},
+    const auto scaleLabel = trw(Str::CumulativeSpectrumShareScale);
+    const float scaleWidth = overlayTextWidth(graphics, scaleLabel, smallFont);
+    const bool showScale = reference_ != Reference::none && statusFits &&
+                           overlayTextWidth(graphics, source, smallFont) + scaleWidth + 36.0f <= width;
+    const float reservedWidth = !statusFits ? statusWidth : showScale ? scaleWidth : 0.0f;
+    const float sourceWidth = width - 36.0f - reservedWidth;
+    graphics.DrawString(source.c_str(), -1, &smallFont, {12.0f, 60.0f, sourceWidth, lineHeight},
                         &label, reference_ == Reference::none ? &muted : &amber);
     if (showScale) {
-        const auto scale = trw(Str::CumulativeSpectrumShareScale);
-        graphics.DrawString(scale.c_str(), -1, &smallFont,
-                            {width - 154.0f, 61.0f, 136.0f, 19.0f}, &right, &muted);
+        graphics.DrawString(scaleLabel.c_str(), -1, &smallFont,
+                            {width - 12.0f, 60.0f}, &right, &muted);
     }
 }
 
@@ -272,8 +282,9 @@ void CumulativeSpectrumView::drawBandDetails(
     HDC dc, const builtin::CumulativeSpectrumEngine::Plot& plot, float width, float height) const {
     using Engine = builtin::CumulativeSpectrumEngine;
     if (!hoverPoint_) return;
-    const float cursorX = static_cast<float>(hoverPoint_->x);
-    const float cursorY = static_cast<float>(hoverPoint_->y);
+    const float scale = overlayScale(hwnd_);
+    const float cursorX = static_cast<float>(hoverPoint_->x) / scale;
+    const float cursorY = static_cast<float>(hoverPoint_->y) / scale;
     const auto selected = plot.bandAt(cursorX, cursorY);
     if (!selected) return;
 
@@ -290,14 +301,19 @@ void CumulativeSpectrumView::drawBandDetails(
     };
     const auto audioLabel = audio ? formatLevel(Str::CumulativeSpectrumBandAudio, *audio)
                                   : trw(Str::CumulativeSpectrumBandUnavailable);
-    const float boxWidth = std::min(region ? 270.0f : 221.0f, width - 16.0f);
-    const float regionY = audio && reference ? 80.0f : reference ? 62.0f : 44.0f;
-    const float boxHeight = regionY + (region ? 25.0f : 7.0f);
+    Gdiplus::Graphics graphics(dc);
+    scaleOverlay(graphics, scale);
+    Gdiplus::Font title = overlayTitleFont();
+    Gdiplus::Font smallFont = overlaySmallFont();
+    const float rowHeight = smallFont.GetHeight(&graphics) + 2.0f;
+    const float audioY = title.GetHeight(&graphics) + 7.0f;
+    const float regionY = audioY + rowHeight * (audio && reference ? 3.0f : reference ? 2.0f : 1.0f);
+    const float boxWidth = std::min(region ? 310.0f : 255.0f, width - 16.0f);
+    const float boxHeight = regionY + (region ? rowHeight : 0.0f) + 5.0f;
     const float x = (cursorX + 12.0f + boxWidth <= width - 8.0f)
                         ? cursorX + 12.0f : std::max(8.0f, cursorX - boxWidth - 12.0f);
     const float y = std::clamp(cursorY - boxHeight - 10.0f, 8.0f, height - boxHeight - 8.0f);
 
-    Gdiplus::Graphics graphics(dc);
     const float bandWidth = (plot.right - plot.left) / static_cast<float>(Engine::kBandCount);
     const float bandLeft = plot.left + static_cast<float>(band) * bandWidth;
     Gdiplus::SolidBrush highlight(Gdiplus::Color(28, 202, 242, 237));
@@ -306,19 +322,19 @@ void CumulativeSpectrumView::drawBandDetails(
     Gdiplus::Pen border(Gdiplus::Color(255, 83, 113, 131));
     graphics.FillRectangle(&background, x, y, boxWidth, boxHeight);
     graphics.DrawRectangle(&border, x, y, boxWidth, boxHeight);
-    Gdiplus::Font title = overlayTitleFont();
-    Gdiplus::Font smallFont = overlaySmallFont();
     Gdiplus::SolidBrush light(Gdiplus::Color(255, 231, 241, 248));
     Gdiplus::SolidBrush amber(Gdiplus::Color(255, 255, 199, 133));
     graphics.DrawString(range.c_str(), -1, &title, {x + 9.0f, y + 5.0f}, &light);
-    graphics.DrawString(audioLabel.c_str(), -1, &smallFont, {x + 9.0f, y + 26.0f}, &light);
+    graphics.DrawString(audioLabel.c_str(), -1, &smallFont, {x + 9.0f, y + audioY}, &light);
     if (reference) {
         const auto label = formatLevel(Str::CumulativeSpectrumBandReference, *reference);
-        graphics.DrawString(label.c_str(), -1, &smallFont, {x + 9.0f, y + 44.0f}, &amber);
+        graphics.DrawString(label.c_str(), -1, &smallFont,
+                            {x + 9.0f, y + audioY + rowHeight}, &amber);
     }
     if (audio && reference) {
         const auto difference = formatLevel(Str::CumulativeSpectrumBandDifference, *audio - *reference);
-        graphics.DrawString(difference.c_str(), -1, &smallFont, {x + 9.0f, y + 62.0f}, &light);
+        graphics.DrawString(difference.c_str(), -1, &smallFont,
+                            {x + 9.0f, y + audioY + 2.0f * rowHeight}, &light);
     }
     if (region) {
         const auto name = trw(kRegionNames[static_cast<size_t>(region->name)]);
@@ -328,9 +344,9 @@ void CumulativeSpectrumView::drawBandDetails(
                                         std::make_wformat_args(name, lowHz, highHz));
         Gdiplus::StringFormat fit;
         fit.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
-        fit.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+        fit.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
         graphics.DrawString(label.c_str(), -1, &smallFont,
-                            {x + 9.0f, y + regionY, boxWidth - 18.0f, 20.0f}, &fit, &light);
+                            {x + 9.0f, y + regionY, boxWidth - 18.0f, rowHeight}, &fit, &light);
     }
 }
 
@@ -344,12 +360,14 @@ void CumulativeSpectrumView::paint() {
     if (width > 0 && height > 0) {
         const bool buffered = backBuffer_.ensure(target, width, height);
         HDC dc = buffered ? backBuffer_.dc() : target;
-        const auto plot = engine_.buildFrame(static_cast<float>(width), static_cast<float>(height),
-                                             drawList_);
-        renderer_.render(dc, drawList_);
-        drawReadout(dc, plot, static_cast<float>(width));
-        if (showOverlay_) drawOverlay(dc, static_cast<float>(width));
-        drawBandDetails(dc, plot, static_cast<float>(width), static_cast<float>(height));
+        const float scale = overlayScale(hwnd_);
+        const float logicalWidth = static_cast<float>(width) / scale;
+        const float logicalHeight = static_cast<float>(height) / scale;
+        const auto plot = engine_.buildFrame(logicalWidth, logicalHeight, drawList_);
+        renderer_.render(dc, drawList_, scale);
+        drawReadout(dc, plot, logicalWidth);
+        if (showOverlay_) drawOverlay(dc, logicalWidth);
+        drawBandDetails(dc, plot, logicalWidth, logicalHeight);
         if (buffered) backBuffer_.present(target, width, height);
     }
     EndPaint(hwnd_, &paint);

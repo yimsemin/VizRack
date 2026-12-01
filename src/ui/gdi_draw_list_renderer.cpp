@@ -51,11 +51,13 @@ std::span<const Gdiplus::PointF> GdiDrawListRenderer::pointsFor(
     return pointScratch_;
 }
 
-void GdiDrawListRenderer::render(HDC dc, const builtin::DrawList& list) {
+void GdiDrawListRenderer::render(HDC dc, const builtin::DrawList& list, float scale) {
     if (!dc || !available()) return;
     cachedOffset_ = UINT32_MAX;
     cachedCount_ = 0;
     Gdiplus::Graphics graphics(dc);
+    graphics.SetPageUnit(Gdiplus::UnitPixel);
+    graphics.ScaleTransform(scale, scale);
     graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
     Gdiplus::Pen pen(Gdiplus::Color(0, 0, 0, 0), 1.0f);

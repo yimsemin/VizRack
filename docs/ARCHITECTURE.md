@@ -113,15 +113,12 @@ just add friction. `PluginKind::vst3` keeps its submenu (`Use (auto-detect)` /
 pick file / pick folder / install page) because those actions are meaningful
 before a module is even found.
 
-Every built-in visualizer's overlay text (title + tagline + control hint) draws
-with `overlayTitleFont()` / `overlaySmallFont()` from `src/ui/overlay_font.h` —
-"Segoe UI" (the Windows system font, so no licensing to track and Korean
-renders through the OS's own font-linking fallback) at a shared 16px-bold /
-12px-regular pair. A stylized title (a plugin's display name rendered in caps)
-goes through `overlayCaps()` so the look survives translation. The
-oscilloscope view predates GDI+ overlay drawing and stays on plain GDI
-(`gdi_draw_list_renderer.h`), so it matches family and size with two cached
-`HFONT`s created in `attach()` instead of a `Gdiplus::Font`. `Settings::showOverlayText`
+Built-in overlay text uses the GDI+ fonts `overlayTitleFont()` and
+`overlaySmallFont()` from `src/ui/overlay_font.h`. They use the Windows system
+font Segoe UI at 18 and 16 logical pixels, respectively, and scale with the
+window DPI. The oscilloscope uses the same helpers. Footer captions wrap when
+space is tight, and cumulative spectrum labels use the scaled chart coordinates.
+Pass stylized titles through `overlayCaps()`. `Settings::showOverlayText`
 (View ▸ Show overlay text) toggles all of it off at once; each view keeps a
 `showOverlay_` flag and skips its `drawOverlay` call when it is false, so a
 plugin's own drawing (waveform, particles, spectrum surface, …) still renders.
