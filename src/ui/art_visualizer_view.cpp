@@ -123,6 +123,10 @@ void ArtVisualizerView::updateSamples() {
 void ArtVisualizerView::drawOverlay(HDC dc, float width, float height) const {
     const auto info = engine_.frameInfo();
     Gdiplus::Graphics graphics(dc);
+    const float scale = overlayScale(hwnd_);
+    scaleOverlay(graphics, scale);
+    width /= scale;
+    height /= scale;
     Gdiplus::Font title = overlayTitleFont();
     Gdiplus::Font smallFont = overlaySmallFont();
     Gdiplus::SolidBrush bright(Gdiplus::Color(220, 225, 242, 247));
@@ -134,13 +138,12 @@ void ArtVisualizerView::drawOverlay(HDC dc, float width, float height) const {
                                 L"  ·  " + fromUtf8(std::string(info.colors.name));
     Gdiplus::StringFormat right;
     right.SetAlignment(Gdiplus::StringAlignmentFar);
+    const bool statusFits = overlayTextWidth(graphics, sceneName, title) +
+                            overlayTextWidth(graphics, status, smallFont) + 48.0f <= width;
     graphics.DrawString(status.c_str(), -1, &smallFont,
-                        {width - 218.0f, 16.0f, 200.0f, 20.0f}, &right, &dim);
-    const std::wstring tagline = trw(Str::ArtTagline);
-    graphics.DrawString(tagline.c_str(), -1, &smallFont, {18.0f, height - 27.0f}, &dim);
-    const std::wstring hint = trw(Str::HintRightClickOptions);
-    graphics.DrawString(hint.c_str(), -1, &smallFont,
-                        {width - 208.0f, height - 27.0f, 190.0f, 18.0f}, &right, &dim);
+                        {width - 18.0f, statusFits ? 16.0f : 39.0f}, &right, &dim);
+    drawOverlayFooter(graphics, smallFont, dim, width, height,
+                      trw(Str::ArtTagline), trw(Str::HintRightClickOptions));
 }
 
 void ArtVisualizerView::paint() {
