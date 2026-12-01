@@ -1,5 +1,6 @@
 #include "builtin/art_visualizer_engine.h"
 #include "builtin/campfire_engine.h"
+#include "builtin/cumulative_spectrum_engine.h"
 #include "builtin/draw_list.h"
 #include "builtin/oscilloscope_engine.h"
 #include "builtin/spectrum3d_engine.h"
@@ -19,6 +20,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -28,6 +30,7 @@
 #include <iterator>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -1151,6 +1154,158 @@ void testRhythmRippleCloseHits() {
     CHECK(rippleCount(96000, 1071) == 2);
 }
 
+void testCumulativeSpectrum() {
+    using vizrack::builtin::CumulativeSpectrumEngine;
+    constexpr uint32_t rate = 48000;
+    constexpr size_t hop = 4096;
+    constexpr size_t count = 3 * hop;
+    CumulativeSpectrumEngine engine;
+    std::array<float, count> left{}, right{}, silence{};
+    for (size_t i = 0; i < count; ++i) {
+        left[i] = static_cast<float>(0.5 * std::sin(2.0 * std::numbers::pi * 8000.0 *
+                                                  static_cast<double>(i) / rate));
+        right[i] = -left[i];
+    }
+
+    engine.ingest(silence, silence, rate);
+    CHECK(!engine.hasData());
+    // The FFT hop boundaries must be independent of capture batch sizes.
+    engine.ingest(std::span(left).first(1777), std::span(right).first(1777), rate);
+    engine.ingest(std::span(left).subspan(1777), std::span(right).subspan(1777), rate);
+    const double analyzed = static_cast<double>(count) / rate;
+    CHECK(std::abs(engine.seconds() - analyzed) < 1e-10);
+    const auto measured = engine.meanBandPowers();
+    // Band 25 covers 6.45–8.13 kHz. Opposite channel polarities still add power.
+    CHECK(std::abs(measured[25] - 0.125) < 1e-5);
+    CHECK(measured[24] < 1e-7);
+    CHECK(measured[26] < 1e-7);
+
+    engine.ingest(silence, silence, rate);
+    CHECK(engine.seconds() == analyzed);
+    CHECK(engine.meanBandPowers() == measured);
+    engine.setPaused(true);
+    engine.ingest(left, right, rate);
+    CHECK(engine.seconds() == analyzed);
+    CHECK(engine.meanBandPowers() == measured);
+    engine.setPaused(false);
+    engine.ingest(left, right, rate);
+    CHECK(std::abs(engine.seconds() - 2.0 * analyzed) < 1e-10);
+    CHECK(std::abs(engine.meanBandPowers()[25] - measured[25]) < 1e-8);
+
+    engine.setPaused(true);
+    engine.reset();
+    CHECK(!engine.paused());
+    CHECK(!engine.hasData());
+    CHECK(engine.meanBandPowers()[25] == 0.0);
+    engine.ingest(std::span(left).first(hop), std::span(right).first(hop), rate);
+    engine.ingest(std::span(left).first(hop), std::span(right).first(hop), rate, true);
+    CHECK(!engine.hasData());
+    engine.ingest(std::span(left).first(hop), std::span(right).first(hop), rate);
+    CHECK(engine.hasData());
+}
+
+void testCumulativeSpectrumReferences() {
+    using vizrack::builtin::CumulativeSpectrumEngine;
+    CumulativeSpectrumEngine engine;
+    const auto research = CumulativeSpectrumEngine::popularMusicReference();
+    CHECK(research[0] == 0.0);
+    CHECK(research[2] > 0.0);
+    CHECK(research[27] > 0.0);
+    CHECK(research[28] == 0.0);
+    CHECK(research[6] > research[25]);
+    const auto referenceBeforeCapture = engine.displayPowers().reference;
+    CHECK(std::abs(std::accumulate(referenceBeforeCapture.begin(), referenceBeforeCapture.end(), 0.0) -
+                   1.0) < 1e-12);
+    vizrack::builtin::DrawList output;
+    const auto emptyPlot = engine.buildFrame(620.0f, 420.0f, output);
+    const auto lastReferenceSegment = output.commands().back();
+    const auto noise = CumulativeSpectrumEngine::musicNoiseReference();
+    CHECK(noise.front() > noise.back() * 10.0);
+
+    std::array<float, 8192> tone{};
+    for (size_t i = 0; i < tone.size(); ++i) {
+        const double phase = 2.0 * std::numbers::pi * static_cast<double>(i) / 48000.0;
+        tone[i] = static_cast<float>(0.25 * std::sin(140.625 * phase) +
+                                    0.001 * std::sin(1500.0 * phase));
+    }
+    engine.ingest(tone, tone, 48000);
+    const auto comparison = engine.displayPowers();
+    const double audioTotal = std::accumulate(comparison.audio.begin(), comparison.audio.end(), 0.0);
+    const double referenceTotal = std::accumulate(comparison.reference.begin(), comparison.reference.end(), 0.0);
+    CHECK(audioTotal > 0.99);
+    CHECK(std::abs(audioTotal - referenceTotal) < 1e-12);
+    CHECK(std::abs(comparison.reference[6] / comparison.reference[25] -
+                   research[6] / research[25]) < 1e-10);
+    CHECK(comparison.reference == referenceBeforeCapture);
+    const auto plot = engine.buildFrame(620.0f, 420.0f, output);
+    CHECK(plot.referenceDb == emptyPlot.referenceDb);
+    CHECK(output.commands().back().y == lastReferenceSegment.y);
+    CHECK(output.commands().back().y2 == lastReferenceSegment.y2);
+    const float x = plot.left + (plot.right - plot.left) * 8.5f /
+                                static_cast<float>(CumulativeSpectrumEngine::kBandCount);
+    const auto hovered = plot.bandAt(x, plot.top + 10.0f);
+    CHECK(hovered == 8);
+    CHECK(!plot.bandAt(plot.right, plot.top + 10.0f));
+    CHECK(CumulativeSpectrumEngine::bandEdgeHz(8) < 140.625);
+    CHECK(CumulativeSpectrumEngine::bandEdgeHz(9) > 140.625);
+    CHECK(plot.audioDb[8].has_value() && *plot.audioDb[8] > -0.1);
+    CHECK(plot.referenceDb[8].has_value() && *plot.referenceDb[8] < -8.0);
+    // The weak 1.5 kHz tone has a readable level below the chart floor.
+    CHECK(plot.audioDb[18].has_value() && *plot.audioDb[18] < -47.0 && *plot.audioDb[18] > -49.0);
+    const float bandWidth = (plot.right - plot.left) /
+                            static_cast<float>(CumulativeSpectrumEngine::kBandCount);
+    const auto bar = std::find_if(output.commands().begin(), output.commands().end(),
+                                  [&](const auto& command) {
+        return command.primitive == vizrack::builtin::DrawPrimitive::verticalGradient &&
+               command.x >= plot.left + 18.0f * bandWidth &&
+               command.x < plot.left + 19.0f * bandWidth;
+    });
+    CHECK(bar == output.commands().end());
+
+    engine.reset();
+    engine.ingest(tone, tone, 8000);
+    const auto narrowPlot = engine.buildFrame(620.0f, 420.0f, output);
+    CHECK(narrowPlot.referenceDb == emptyPlot.referenceDb);
+    CHECK(!narrowPlot.audioDb[25]);
+    const double seconds = engine.seconds();
+    const auto measured = engine.meanBandPowers();
+    engine.setReference(noise);
+    CHECK(engine.displayPowers().reference.front() > 0.0);
+    engine.setReference({});
+    CHECK(engine.displayPowers().audio == measured);
+    CHECK(engine.seconds() == seconds);
+}
+
+void testCumulativeSpectrumFrequencyRegions() {
+    using vizrack::builtin::CumulativeSpectrumEngine;
+    using vizrack::builtin::SpectrumRegionGuide;
+    using vizrack::builtin::SpectrumRegionName;
+    CumulativeSpectrumEngine engine;
+    vizrack::builtin::DrawList output;
+    CHECK(engine.regionGuide() == SpectrumRegionGuide::harley);
+    const auto harley = engine.buildFrame(620.0f, 420.0f, output);
+    const auto* region = harley.regionAt(harley.xForHz(80), engine.regionGuide());
+    CHECK(region && region->name == SpectrumRegionName::midBass &&
+          region->lowHz == 40 && region->highHz == 100);
+    region = harley.regionAt(harley.xForHz(8000), engine.regionGuide());
+    CHECK(region && region->name == SpectrumRegionName::upperTreble &&
+          region->lowHz == 6000 && region->highHz == 10000);
+    engine.setRegionGuide(SpectrumRegionGuide::stereophile);
+    const auto stereophile = engine.buildFrame(620.0f, 420.0f, output);
+    region = stereophile.regionAt(stereophile.xForHz(20), engine.regionGuide());
+    CHECK(region && region->name == SpectrumRegionName::bass && region->highHz == 160);
+    region = stereophile.regionAt(stereophile.xForHz(160), engine.regionGuide());
+    CHECK(region && region->name == SpectrumRegionName::mid && region->highHz == 1300);
+    region = stereophile.regionAt(stereophile.xForHz(1300), engine.regionGuide());
+    CHECK(region && region->name == SpectrumRegionName::treble && region->highHz == 20000);
+    CHECK(stereophile.referenceDb == harley.referenceDb);
+
+    engine.setRegionGuide(SpectrumRegionGuide::none);
+    const auto hidden = engine.buildFrame(620.0f, 420.0f, output);
+    CHECK(hidden.regionAt(hidden.xForHz(500), engine.regionGuide()) == nullptr);
+    CHECK(hidden.bottom > stereophile.bottom);
+}
+
 void testSpectrum3dCore() {
     using vizrack::Spectrum3dOptions;
     using vizrack::builtin::DrawList;
@@ -1438,6 +1593,9 @@ int main() {
     testRhythmRippleSyncDelay();
     testRhythmRippleCloseHits();
     testSpectrum3dCore();
+    testCumulativeSpectrum();
+    testCumulativeSpectrumReferences();
+    testCumulativeSpectrumFrequencyRegions();
     testOscilloscopeCore();
     testReconnect();
     testPluginState(directory);

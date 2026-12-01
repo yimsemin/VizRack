@@ -1,0 +1,467 @@
+#include "ui/cumulative_spectrum_view.h"
+
+#include "core/audio_ring.h"
+#include "core/i18n.h"
+#include "core/utf.h"
+#include "ui/borderless_strip.h"
+#include "ui/overlay_font.h"
+
+#include <windowsx.h>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <format>
+#include <span>
+
+namespace vizrack {
+namespace {
+
+constexpr wchar_t kWindowClass[] = L"VizRack.CumulativeSpectrum";
+constexpr UINT_PTR kRefreshTimer = 0x4353;
+constexpr UINT kPauseCommand = 960;
+constexpr UINT kResetCommand = 961;
+constexpr UINT kReferenceBase = 962;
+constexpr UINT kReferenceSourceBase = 966;
+constexpr UINT kGuideBase = 970;
+constexpr UINT kGuideSourceBase = 980;
+
+struct Source {
+    Str name;
+    Str choice;
+    const wchar_t* url;
+};
+
+constexpr std::array kReferences{
+    Source{Str::CumulativeSpectrumNoReference, Str::CumulativeSpectrumNoReference, nullptr},
+    Source{Str::CumulativeSpectrumPopularMusic, Str::CumulativeSpectrumPopularMusicChoice,
+           L"https://www.speech.kth.se/publications/pdfs/elowsson_a.pdf#page=40"},
+    Source{Str::CumulativeSpectrumMusicNoise, Str::CumulativeSpectrumMusicNoiseChoice,
+           L"https://aes.org/standards/AES75/"},
+};
+constexpr std::array kSourceLabels{
+    Str::CumulativeSpectrumScale, Str::CumulativeSpectrumPopularMusicSource,
+    Str::CumulativeSpectrumMusicNoiseSource,
+};
+constexpr std::array kGuides{
+    Source{Str::CumulativeSpectrumGuideNone, Str::CumulativeSpectrumGuideNone, nullptr},
+    Source{Str::CumulativeSpectrumGuideHarley, Str::CumulativeSpectrumGuideHarleyChoice,
+           L"https://www.crutchfield.com/learn/homeaudio/introguideexcerpt.html"},
+    Source{Str::CumulativeSpectrumGuideStereophile, Str::CumulativeSpectrumGuideStereophileChoice,
+           L"https://www.stereophile.com/content/sounds-audio-glossary"},
+};
+constexpr std::array kRegionNames{
+    Str::CumulativeSpectrumRegionBass, Str::CumulativeSpectrumRegionLowMid,
+    Str::CumulativeSpectrumRegionMid, Str::CumulativeSpectrumRegionUpperMid,
+    Str::CumulativeSpectrumRegionTreble, Str::CumulativeSpectrumRegionDeepBass,
+    Str::CumulativeSpectrumRegionMidBass, Str::CumulativeSpectrumRegionUpperBass,
+    Str::CumulativeSpectrumRegionLowerTreble, Str::CumulativeSpectrumRegionMiddleTreble,
+    Str::CumulativeSpectrumRegionUpperTreble, Str::CumulativeSpectrumRegionTopOctave,
+};
+
+std::wstring menuName(Str string) {
+    auto name = trw(string);
+    for (size_t position = 0; (position = name.find(L'&', position)) != std::wstring::npos; position += 2) {
+        name.insert(position, 1, L'&');
+    }
+    return name;
+}
+
+void appendSourceGroup(HMENU menu, Str name, std::span<const Source> sources,
+                       UINT selectBase, UINT sourceBase, UINT active) {
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, trw(name).c_str());
+    for (UINT i = 1; i < sources.size(); ++i) {
+        HMENU submenu = CreatePopupMenu();
+        if (!submenu) continue;
+        const auto label = menuName(sources[i].name);
+        const UINT checked = i == active ? MF_CHECKED : 0;
+        AppendMenuW(submenu, MF_STRING | checked, selectBase + i, menuName(sources[i].choice).c_str());
+        AppendMenuW(submenu, MF_STRING, sourceBase + i, trw(Str::CumulativeSpectrumOpenSource).c_str());
+        if (!AppendMenuW(menu, MF_POPUP | checked, reinterpret_cast<UINT_PTR>(submenu), label.c_str())) {
+            DestroyMenu(submenu);
+        }
+    }
+    AppendMenuW(menu, MF_STRING | (active == 0 ? MF_CHECKED : 0),
+                selectBase, menuName(sources.front().choice).c_str());
+}
+
+} // namespace
+
+CumulativeSpectrumView::CumulativeSpectrumView(StereoFrameRing& ring) : ring_(ring) {}
+
+CumulativeSpectrumView::~CumulativeSpectrumView() {
+    detach();
+}
+
+bool CumulativeSpectrumView::attach(HINSTANCE instance, HWND parent, std::string& error) {
+    if (active()) return true;
+    if (!renderer_.available()) {
+        error = "Failed to initialize built-in cumulative spectrum graphics.";
+        return false;
+    }
+    WNDCLASSEXW windowClass{};
+    windowClass.cbSize = sizeof(windowClass);
+    windowClass.style = CS_HREDRAW | CS_VREDRAW;
+    windowClass.lpfnWndProc = windowProc;
+    windowClass.hInstance = instance;
+    windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    windowClass.lpszClassName = kWindowClass;
+    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+        error = "Failed to register the built-in cumulative spectrum window: " +
+                formatWindowsError(GetLastError());
+        return false;
+    }
+    left_.resize(ring_.capacity());
+    right_.resize(ring_.capacity());
+    RECT client{};
+    GetClientRect(parent, &client);
+    hwnd_ = CreateWindowExW(0, kWindowClass, nullptr,
+                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS,
+                            0, 0, client.right, client.bottom, parent, nullptr, instance, this);
+    if (!hwnd_) {
+        error = "Failed to create the built-in cumulative spectrum window: " +
+                formatWindowsError(GetLastError());
+        return false;
+    }
+    ring_.discardOlderThan(0);
+    if (!SetTimer(hwnd_, kRefreshTimer, 50, nullptr)) {
+        error = "Failed to start the built-in cumulative spectrum refresh timer.";
+        detach();
+        return false;
+    }
+    return true;
+}
+
+void CumulativeSpectrumView::detach() {
+    if (hwnd_) {
+        KillTimer(hwnd_, kRefreshTimer);
+        DestroyWindow(hwnd_);
+    }
+    backBuffer_.reset();
+    engine_.reset();
+    hoverPoint_.reset();
+}
+
+void CumulativeSpectrumView::resize(int width, int height) {
+    if (!hwnd_) return;
+    SetWindowPos(hwnd_, nullptr, 0, 0, std::max(0, width), std::max(0, height),
+                 SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void CumulativeSpectrumView::setShowOverlay(bool show) {
+    if (showOverlay_ == show) return;
+    showOverlay_ = show;
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void CumulativeSpectrumView::updateSamples() {
+    if (engine_.paused()) {
+        ring_.discardOlderThan(0);
+        return;
+    }
+    const auto batch = ring_.popLatestPlanar(left_.data(), right_.data(), left_.size());
+    if (batch.count == 0) return;
+    const double previousSeconds = engine_.seconds();
+    engine_.ingest(std::span(left_).first(batch.count), std::span(right_).first(batch.count),
+                   batch.sampleRate, batch.discontinuous);
+    if (engine_.seconds() != previousSeconds) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void CumulativeSpectrumView::drawOverlay(HDC dc, float width) const {
+    Gdiplus::Graphics graphics(dc);
+    Gdiplus::Font title = overlayTitleFont();
+    Gdiplus::Font smallFont = overlaySmallFont();
+    Gdiplus::SolidBrush bright(Gdiplus::Color(255, 231, 241, 248));
+    Gdiplus::SolidBrush dim(Gdiplus::Color(255, 164, 186, 202));
+    const auto name = overlayCaps(trw(Str::PluginNameCumulativeSpectrum));
+    graphics.DrawString(name.c_str(), -1, &title, {18.0f, 11.0f}, &bright);
+    if (width >= 380.0f) {
+        const auto hint = trw(Str::HintRightClickOptions);
+        Gdiplus::StringFormat right;
+        right.SetAlignment(Gdiplus::StringAlignmentFar);
+        graphics.DrawString(hint.c_str(), -1, &smallFont,
+                            {width - 192.0f, 14.0f, 174.0f, 18.0f}, &right, &dim);
+    }
+}
+
+void CumulativeSpectrumView::drawReadout(
+    HDC dc, const builtin::CumulativeSpectrumEngine::Plot& plot, float width) const {
+    using Engine = builtin::CumulativeSpectrumEngine;
+    Gdiplus::Graphics graphics(dc);
+    Gdiplus::Font title = overlayTitleFont();
+    Gdiplus::Font smallFont = overlaySmallFont();
+    Gdiplus::SolidBrush text(Gdiplus::Color(255, 211, 230, 240));
+    Gdiplus::SolidBrush muted(Gdiplus::Color(255, 164, 186, 202));
+    const auto seconds = static_cast<uint64_t>(engine_.seconds() + 1e-9);
+    const auto elapsed = std::format(L"{:02}:{:02}:{:02}", seconds / 3600,
+                                     seconds / 60 % 60, seconds % 60);
+    const auto time = std::vformat(trw(Str::CumulativeSpectrumTime), std::make_wformat_args(elapsed));
+    graphics.DrawString(time.c_str(), -1, &title, {18.0f, 39.0f}, &text);
+
+    const auto status = trw(engine_.paused() ? Str::CumulativeSpectrumPaused
+                            : engine_.hasData() ? Str::CumulativeSpectrumRunning
+                                                : Str::CumulativeSpectrumWaiting);
+    Gdiplus::StringFormat right;
+    right.SetAlignment(Gdiplus::StringAlignmentFar);
+    graphics.DrawString(status.c_str(), -1, &smallFont, {174.0f, 42.0f, width - 192.0f, 18.0f},
+                        &right, &muted);
+    if (!plot.visible) return;
+
+    for (size_t i = 0; i < plot.levelY.size(); ++i) {
+        const int db = Engine::kLevelTicks[i];
+        const auto level = std::vformat(trw(Str::CumulativeSpectrumDecibels),
+                                        std::make_wformat_args(db));
+        graphics.DrawString(level.c_str(), -1, &smallFont,
+                            {0.0f, plot.levelY[i] - 8.0f, plot.left - 6.0f, 18.0f},
+                            &right, &muted);
+    }
+    Gdiplus::StringFormat center;
+    center.SetAlignment(Gdiplus::StringAlignmentCenter);
+    for (size_t i = 0; i < plot.frequencyX.size(); ++i) {
+        const int hz = Engine::kFrequencyTicks[i];
+        const auto value = hz < 1000 ? std::to_wstring(hz) : std::format(L"{:.3g}", hz / 1000.0);
+        const auto frequency = std::vformat(
+            trw(hz < 1000 ? Str::CumulativeSpectrumHertz : Str::CumulativeSpectrumKilohertz),
+            std::make_wformat_args(value));
+        if (i == plot.frequencyX.size() - 1) {
+            graphics.DrawString(frequency.c_str(), -1, &smallFont,
+                                {width - 90.0f, plot.bottom + 6.0f, 85.0f, 18.0f},
+                                &right, &muted);
+        } else if (i % 2 == 0 || width >= 400.0f) {
+            graphics.DrawString(frequency.c_str(), -1, &smallFont,
+                                {plot.frequencyX[i] - 36.0f, plot.bottom + 6.0f, 72.0f, 18.0f},
+                                &center, &muted);
+        }
+    }
+    const auto regions = Engine::frequencyRegions(engine_.regionGuide());
+    const auto regionCenter = [&](size_t index) {
+        return (plot.xForHz(regions[index].lowHz) + plot.xForHz(regions[index].highHz)) * 0.5f;
+    };
+    for (size_t i = 0; i < regions.size(); ++i) {
+        const auto& region = regions[i];
+        const auto name = trw(kRegionNames[static_cast<size_t>(region.name)]);
+        const float midpoint = regionCenter(i);
+        const float left = i > 0 ? (regionCenter(i - 1) + midpoint) * 0.5f : plot.left;
+        const float rightEdge = i + 1 < regions.size()
+                                    ? (regionCenter(i + 1) + midpoint) * 0.5f : plot.right;
+        const float halfWidth = std::min(midpoint - left, rightEdge - midpoint);
+        Gdiplus::RectF bounds;
+        graphics.MeasureString(name.c_str(), -1, &smallFont, {0.0f, 0.0f}, &bounds);
+        if (bounds.Width > 2.0f * halfWidth) continue;
+        graphics.DrawString(name.c_str(), -1, &smallFont,
+                            {midpoint - halfWidth, plot.bottom + 27.0f, 2.0f * halfWidth, 18.0f},
+                            &center, &text);
+    }
+    const auto source = trw(kSourceLabels[static_cast<size_t>(reference_)]);
+    Gdiplus::StringFormat label;
+    label.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+    label.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
+    Gdiplus::SolidBrush amber(Gdiplus::Color(255, 255, 199, 133));
+    const bool showScale = reference_ != Reference::none && width >= 480.0f;
+    const float sourceWidth = width - (showScale ? 173.0f : 36.0f);
+    graphics.DrawString(source.c_str(), -1, &smallFont, {18.0f, 61.0f, sourceWidth, 19.0f},
+                        &label, reference_ == Reference::none ? &muted : &amber);
+    if (showScale) {
+        const auto scale = trw(Str::CumulativeSpectrumShareScale);
+        graphics.DrawString(scale.c_str(), -1, &smallFont,
+                            {width - 154.0f, 61.0f, 136.0f, 19.0f}, &right, &muted);
+    }
+}
+
+void CumulativeSpectrumView::drawBandDetails(
+    HDC dc, const builtin::CumulativeSpectrumEngine::Plot& plot, float width, float height) const {
+    using Engine = builtin::CumulativeSpectrumEngine;
+    if (!hoverPoint_) return;
+    const float cursorX = static_cast<float>(hoverPoint_->x);
+    const float cursorY = static_cast<float>(hoverPoint_->y);
+    const auto selected = plot.bandAt(cursorX, cursorY);
+    if (!selected) return;
+
+    const size_t band = *selected;
+    const auto* region = plot.regionAt(cursorX, engine_.regionGuide());
+    const double low = Engine::bandEdgeHz(band);
+    const double high = Engine::bandEdgeHz(band + 1);
+    const auto range = std::vformat(trw(Str::CumulativeSpectrumBandRange),
+                                   std::make_wformat_args(low, high));
+    const auto audio = plot.audioDb[band];
+    const auto reference = plot.referenceDb[band];
+    const auto formatLevel = [](Str label, double value) {
+        return std::vformat(trw(label), std::make_wformat_args(value));
+    };
+    const auto audioLabel = audio ? formatLevel(Str::CumulativeSpectrumBandAudio, *audio)
+                                  : trw(Str::CumulativeSpectrumBandUnavailable);
+    const float boxWidth = std::min(region ? 270.0f : 221.0f, width - 16.0f);
+    const float regionY = audio && reference ? 80.0f : reference ? 62.0f : 44.0f;
+    const float boxHeight = regionY + (region ? 25.0f : 7.0f);
+    const float x = (cursorX + 12.0f + boxWidth <= width - 8.0f)
+                        ? cursorX + 12.0f : std::max(8.0f, cursorX - boxWidth - 12.0f);
+    const float y = std::clamp(cursorY - boxHeight - 10.0f, 8.0f, height - boxHeight - 8.0f);
+
+    Gdiplus::Graphics graphics(dc);
+    const float bandWidth = (plot.right - plot.left) / static_cast<float>(Engine::kBandCount);
+    const float bandLeft = plot.left + static_cast<float>(band) * bandWidth;
+    Gdiplus::SolidBrush highlight(Gdiplus::Color(28, 202, 242, 237));
+    graphics.FillRectangle(&highlight, bandLeft, plot.top, bandWidth, plot.bottom - plot.top);
+    Gdiplus::SolidBrush background(Gdiplus::Color(250, 16, 27, 39));
+    Gdiplus::Pen border(Gdiplus::Color(255, 83, 113, 131));
+    graphics.FillRectangle(&background, x, y, boxWidth, boxHeight);
+    graphics.DrawRectangle(&border, x, y, boxWidth, boxHeight);
+    Gdiplus::Font title = overlayTitleFont();
+    Gdiplus::Font smallFont = overlaySmallFont();
+    Gdiplus::SolidBrush light(Gdiplus::Color(255, 231, 241, 248));
+    Gdiplus::SolidBrush amber(Gdiplus::Color(255, 255, 199, 133));
+    graphics.DrawString(range.c_str(), -1, &title, {x + 9.0f, y + 5.0f}, &light);
+    graphics.DrawString(audioLabel.c_str(), -1, &smallFont, {x + 9.0f, y + 26.0f}, &light);
+    if (reference) {
+        const auto label = formatLevel(Str::CumulativeSpectrumBandReference, *reference);
+        graphics.DrawString(label.c_str(), -1, &smallFont, {x + 9.0f, y + 44.0f}, &amber);
+    }
+    if (audio && reference) {
+        const auto difference = formatLevel(Str::CumulativeSpectrumBandDifference, *audio - *reference);
+        graphics.DrawString(difference.c_str(), -1, &smallFont, {x + 9.0f, y + 62.0f}, &light);
+    }
+    if (region) {
+        const auto name = trw(kRegionNames[static_cast<size_t>(region->name)]);
+        const int lowHz = region->lowHz;
+        const int highHz = region->highHz;
+        const auto label = std::vformat(trw(Str::CumulativeSpectrumRegionRange),
+                                        std::make_wformat_args(name, lowHz, highHz));
+        Gdiplus::StringFormat fit;
+        fit.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
+        fit.SetTrimming(Gdiplus::StringTrimmingEllipsisCharacter);
+        graphics.DrawString(label.c_str(), -1, &smallFont,
+                            {x + 9.0f, y + regionY, boxWidth - 18.0f, 20.0f}, &fit, &light);
+    }
+}
+
+void CumulativeSpectrumView::paint() {
+    PAINTSTRUCT paint{};
+    HDC target = BeginPaint(hwnd_, &paint);
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    const int width = client.right;
+    const int height = client.bottom;
+    if (width > 0 && height > 0) {
+        const bool buffered = backBuffer_.ensure(target, width, height);
+        HDC dc = buffered ? backBuffer_.dc() : target;
+        const auto plot = engine_.buildFrame(static_cast<float>(width), static_cast<float>(height),
+                                             drawList_);
+        renderer_.render(dc, drawList_);
+        drawReadout(dc, plot, static_cast<float>(width));
+        if (showOverlay_) drawOverlay(dc, static_cast<float>(width));
+        drawBandDetails(dc, plot, static_cast<float>(width), static_cast<float>(height));
+        if (buffered) backBuffer_.present(target, width, height);
+    }
+    EndPaint(hwnd_, &paint);
+}
+
+void CumulativeSpectrumView::selectReference(Reference reference) {
+    switch (reference) {
+        case Reference::none:
+            engine_.setReference({});
+            break;
+        case Reference::popularMusic:
+            engine_.setReference(builtin::CumulativeSpectrumEngine::popularMusicReference());
+            break;
+        case Reference::musicNoise:
+            engine_.setReference(builtin::CumulativeSpectrumEngine::musicNoiseReference());
+            break;
+    }
+    reference_ = reference;
+}
+
+void CumulativeSpectrumView::showOptionsMenu(POINT point) {
+    if (point.x == -1 && point.y == -1) {
+        RECT rect{};
+        GetWindowRect(hwnd_, &rect);
+        point = {rect.left + 24, rect.top + 48};
+    }
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    AppendMenuW(menu, MF_STRING, kPauseCommand,
+                trw(engine_.paused() ? Str::CumulativeSpectrumResume : Str::CumulativeSpectrumPause).c_str());
+    AppendMenuW(menu, MF_STRING, kResetCommand, trw(Str::CumulativeSpectrumReset).c_str());
+    appendSourceGroup(menu, Str::CumulativeSpectrumReferenceMenu, kReferences,
+                      kReferenceBase, kReferenceSourceBase, static_cast<UINT>(reference_));
+    appendSourceGroup(menu, Str::CumulativeSpectrumGuideMenu, kGuides,
+                      kGuideBase, kGuideSourceBase, static_cast<UINT>(engine_.regionGuide()));
+    const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y,
+                                        0, hwnd_, nullptr);
+    DestroyMenu(menu);
+    if (!hwnd_) return;
+    if (command == kPauseCommand) {
+        updateSamples();
+        engine_.setPaused(!engine_.paused());
+    } else if (command == kResetCommand) {
+        ring_.discardOlderThan(0);
+        engine_.reset();
+    } else if (command >= kReferenceBase && command < kReferenceBase + kReferences.size()) {
+        selectReference(static_cast<Reference>(command - kReferenceBase));
+    } else if (command > kReferenceSourceBase && command < kReferenceSourceBase + kReferences.size()) {
+        ShellExecuteW(hwnd_, L"open", kReferences[command - kReferenceSourceBase].url,
+                      nullptr, nullptr, SW_SHOWNORMAL);
+    } else if (command >= kGuideBase && command < kGuideBase + kGuides.size()) {
+        engine_.setRegionGuide(static_cast<builtin::SpectrumRegionGuide>(command - kGuideBase));
+    } else if (command > kGuideSourceBase && command < kGuideSourceBase + kGuides.size()) {
+        ShellExecuteW(hwnd_, L"open", kGuides[command - kGuideSourceBase].url,
+                      nullptr, nullptr, SW_SHOWNORMAL);
+    }
+    InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+LRESULT CALLBACK CumulativeSpectrumView::windowProc(HWND hwnd, UINT message, WPARAM wParam,
+                                                    LPARAM lParam) {
+    auto* self = reinterpret_cast<CumulativeSpectrumView*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (message == WM_NCCREATE) {
+        const auto* create = reinterpret_cast<CREATESTRUCTW*>(lParam);
+        self = static_cast<CumulativeSpectrumView*>(create->lpCreateParams);
+        self->hwnd_ = hwnd;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+    }
+    return self ? self->proc(message, wParam, lParam)
+                : DefWindowProcW(hwnd, message, wParam, lParam);
+}
+
+LRESULT CumulativeSpectrumView::proc(UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+        case WM_TIMER:
+            if (wParam == kRefreshTimer) {
+                updateSamples();
+                return 0;
+            }
+            break;
+        case WM_PAINT: paint(); return 0;
+        case WM_ERASEBKGND: return 1;
+        case WM_LBUTTONDOWN: SetFocus(hwnd_); return 0;
+        case WM_MOUSEMOVE:
+            if (!hoverPoint_) {
+                TRACKMOUSEEVENT track{sizeof(TRACKMOUSEEVENT), TME_LEAVE, hwnd_, 0};
+                TrackMouseEvent(&track);
+            }
+            hoverPoint_ = POINT{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return 0;
+        case WM_MOUSELEAVE:
+            hoverPoint_.reset();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            return 0;
+        case WM_CONTEXTMENU:
+            hoverPoint_.reset();
+            InvalidateRect(hwnd_, nullptr, FALSE);
+            SetFocus(hwnd_);
+            showOptionsMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
+            return 0;
+        case WM_NCHITTEST:
+            if (isInBorderlessDragStrip(hwnd_, lParam)) return HTTRANSPARENT;
+            break;
+        case WM_NCDESTROY: {
+            const HWND destroyed = hwnd_;
+            SetWindowLongPtrW(destroyed, GWLP_USERDATA, 0);
+            hwnd_ = nullptr;
+            return DefWindowProcW(destroyed, message, wParam, lParam);
+        }
+    }
+    return DefWindowProcW(hwnd_, message, wParam, lParam);
+}
+
+} // namespace vizrack

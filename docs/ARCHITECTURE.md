@@ -43,7 +43,7 @@ Windows audio engine
 Capture thread
   event wait → mix-format conversion → Front L/R
        │ non-blocking SPSC ring
-       ├─ built-in selected → Win32 UI timer → latest 4,096 samples
+       ├─ built-in selected → Win32 UI timer → recent audio batch
        │       → portable built-in engine → DrawList → reusable GDI/GDI+ back buffer
        │
        └─ VST3 selected → VST processing thread

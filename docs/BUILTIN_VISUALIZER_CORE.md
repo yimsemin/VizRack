@@ -35,6 +35,10 @@ Only the following, which must behave identically in both products, is shared:
   size. Sync delay applies to audio hits at their position in the input batch.
   Clicks drop a ripple immediately.
 - Option defaults and correction of invalid values.
+- Cumulative Spectrum: a stereo power spectrum averaged over active audio in
+  roughly one-third-octave bands. Reference mode aligns total power over bands
+  covered by both spectra. The silence gate, pause and reset preserve the
+  measurement boundaries.
 - The platform-neutral minimal drawing commands.
 
 WASAPI, Win32 windows and menus, GDI+, VST3 and file storage stay Windows-only. A
@@ -52,6 +56,7 @@ to the web adapter.
 | `src/builtin/spectrum3d_engine.*` | FFT, logarithmic bands, time-axis history, two shapes and palettes | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/star_guitar_engine.*` | Eight-sub-band peak detection, layer/object mapping, parallax scenery geometry | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/rhythm_ripple_engine.*` | Band onset detection, ripple geometry and animation | Win32/GDI+, WASAPI, VST3, I/O |
+| `src/builtin/cumulative_spectrum_engine.*` | Silence gate, cumulative stereo band power, analyzed time, spectrum chart geometry | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/ui/gdi_draw_list_renderer.*` | Translate shared commands into GDI+ calls | Scene/DSP formulas |
 | `src/ui/gdi_back_buffer.*` | Win32 back buffer rebuilt only on resize | Scene/DSP formulas |
 | `src/ui/*_view.*` | Ring input, timers, menus, keyboard, text overlays | Scene duplication |
@@ -78,6 +83,39 @@ GDI+ command translator
     ▼
 Win32 child HWND
 ```
+
+Cumulative Spectrum drains the available contiguous audio to measure elapsed
+audio time independently of the UI refresh rate. It discards its partial FFT
+window at input gaps and keeps completed measurements.
+
+### Cumulative Spectrum references
+
+In comparison mode the orange line is the selected reference and the bars are
+the captured signal. 0 dB represents the reference's total power. The reference
+stays fixed and the bars are scaled to match the reference's power across bands
+covered by both spectra. Hover over a band to read its frequency range, captured
+level, reference level and difference. The chart shows 0 to −40 dB. The hover
+readout still reports levels below that range. With the reference hidden,
+0 dB represents the strongest captured band.
+
+- Default: [Elowsson & Friberg, AES 9762, §3.2](https://www.diva-portal.org/smash/get/diva2%3A1108529/FULLTEXT02#page=6).
+  Integrate the fitted power density over the full VizRack bands inside the
+  published 30 Hz–15.7 kHz range.
+- [AES75 Music-Noise](https://aes.org/standards/AES75/). The app ships only the
+  30 band powers measured by the same engine from the official 48 kHz mono
+  PCM16 WAV. This is a loudspeaker test signal.
+
+The right-click menu groups references and frequency guides directly in the
+first level. Each source opens its preset and a link to the source.
+
+The default uses [Robert Harley's ten frequency regions](https://www.crutchfield.com/learn/homeaudio/introguideexcerpt.html).
+The Stereophile guide uses J. Gordon Holt's broad divisions, with boundaries at
+160 Hz and 1.3 kHz and labels shown from 20 Hz to 20 kHz.
+[Midrange definition](https://www.stereophile.com/content/sounds-audio-glossary-glossary-i-m) ·
+[Treble definition](https://www.stereophile.com/content/sounds-audio-glossary-glossary-t-u)
+
+The selected guide labels the chart and hover readout independently of the
+measured bands and reference levels.
 
 In a future web build the middle `shared C++ engine → DrawList` does not change.
 The front is replaced with user-permitted browser audio input and the back with
