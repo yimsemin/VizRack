@@ -31,7 +31,7 @@ float elapsedSeconds(std::chrono::steady_clock::time_point& previous) {
     }
     const float elapsed = std::chrono::duration<float>(now - previous).count();
     previous = now;
-    return std::clamp(elapsed, 1.0f / 240.0f, 1.0f / 15.0f);
+    return elapsed;
 }
 
 void appendValueMenu(HMENU parent, const wchar_t* label, UINT commandBase, int currentValue) {
@@ -86,6 +86,7 @@ bool StarGuitarView::attach(HINSTANCE instance, HWND parent, std::string& error)
                 formatWindowsError(GetLastError());
         return false;
     }
+    ring_.discardOlderThan(0);
     lastUpdate_ = std::chrono::steady_clock::now();
     if (!SetTimer(hwnd_, kRefreshTimer, 16, nullptr)) {
         error = "Failed to start the built-in star guitar refresh timer.";
@@ -113,10 +114,6 @@ void StarGuitarView::resize(int width, int height) {
                  SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-void StarGuitarView::setSampleRate(uint32_t sampleRate) noexcept {
-    engine_.setSampleRate(sampleRate);
-}
-
 void StarGuitarView::setShowOverlay(bool show) {
     if (showOverlay_ == show) return;
     showOverlay_ = show;
@@ -124,11 +121,12 @@ void StarGuitarView::setShowOverlay(bool show) {
 }
 
 void StarGuitarView::updateSamples() {
-    ring_.discardOlderThan(builtin::StarGuitarEngine::kMaxSamples);
     auto left = engine_.inputLeft();
     auto right = engine_.inputRight();
-    const size_t count = ring_.popPlanar(left.data(), right.data(), left.size());
-    engine_.update(count, elapsedSeconds(lastUpdate_));
+    const auto batch = ring_.popLatestPlanar(left.data(), right.data(), left.size());
+    if (batch.discontinuous) engine_.resetAudioInput();
+    if (batch.count != 0) engine_.setSampleRate(batch.sampleRate);
+    engine_.update(batch.count, elapsedSeconds(lastUpdate_));
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 

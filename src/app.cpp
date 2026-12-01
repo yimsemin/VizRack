@@ -272,8 +272,6 @@ bool App::initialize(std::string& error) {
             campfire_.setSampleRate(sampleRate);
             spectrum3d_.setSampleRate(sampleRate);
             joyDivision_.setSampleRate(sampleRate);
-            starGuitar_.setSampleRate(sampleRate);
-            rhythmRipple_.setSampleRate(sampleRate);
         },
         [this] { vstHost_.notifyDataReady(); });
     if (!captureStarted_) {
@@ -454,8 +452,6 @@ bool App::startBuiltInPlugin(const PluginDefinition& definition, std::string& er
     campfire_.setSampleRate(sampleRate);
     spectrum3d_.setSampleRate(sampleRate);
     joyDivision_.setSampleRate(sampleRate);
-    starGuitar_.setSampleRate(sampleRate);
-    rhythmRipple_.setSampleRate(sampleRate);
     activeBuiltInPluginId_ = definition.id;
     if (definition.id == "builtin-joydivision") {
         joyDivision_.setInspiration(definition.inspiration);

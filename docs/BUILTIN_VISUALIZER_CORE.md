@@ -27,13 +27,13 @@ Only the following, which must behave identically in both products, is shared:
   from any side) and six palettes.
 - Shape layout and animation state for the six art scenes.
 - Six palettes and scene names.
-- Star Guitar: the eight-sub-band relative-rise peak detection, the
-  sub-band-to-object-type-to-depth-layer mapping, ambient-fallback timing and
-  the parallax scenery/growth-animation geometry (see
-  `docs/STAR_GUITAR_FREQUENCY_BANDS.md`).
-- Rhythm Ripple: the three-band (low/mid/high) envelope hit detection, the
-  back-dating of a ripple to the hit's position inside the audio chunk, the
-  sync-delay rule, the click-dropped ripple and the ripple geometry/animation.
+- Star Guitar: [band detection, object mapping and ambient scenery](STAR_GUITAR_FREQUENCY_BANDS.md),
+  plus parallax geometry and grow-in animation.
+- Rhythm Ripple: three-band envelope hit detection, merging of band detections
+  within 12 ms of the first hit, and the geometry and timing of ripples.
+  The first detection sets the start time and later detections can refine its
+  size. Sync delay applies to audio hits at their position in the input batch.
+  Clicks drop a ripple immediately.
 - Option defaults and correction of invalid values.
 - The platform-neutral minimal drawing commands.
 

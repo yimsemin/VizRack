@@ -27,6 +27,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <numbers>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -103,9 +104,9 @@ void testSettings(const std::filesystem::path& directory) {
     CHECK(vizrack::saveSettings(path, original, error));
     const auto loaded = vizrack::loadSettings(path);
     CHECK(loaded.loaded);
-    CHECK(loaded.value.fixedDeviceId == original.fixedDeviceId);
     CHECK(!loaded.preserveFile);
     CHECK(!vizrack::loadSettings(directory / L"missing-settings.json").preserveFile);
+    CHECK(loaded.value.fixedDeviceId == original.fixedDeviceId);
     CHECK(loaded.value.selectedPluginId == original.selectedPluginId);
     CHECK(loaded.value.uiLanguage == "ko");
     CHECK(loaded.value.windowX == original.windowX);
@@ -156,8 +157,8 @@ void testSettings(const std::filesystem::path& directory) {
     }
     const auto unsupportedResult = vizrack::loadSettings(unsupported);
     CHECK(!unsupportedResult.loaded);
-    CHECK(!unsupportedResult.warning.empty());
     CHECK(unsupportedResult.preserveFile);
+    CHECK(!unsupportedResult.warning.empty());
 
     const auto badLanguage = directory / L"bad-language.json";
     {
@@ -344,6 +345,46 @@ void testRing() {
     CHECK(ring.available() == 2);
     ring.discardOlderThan(1);
     CHECK(ring.available() == 1);
+}
+
+void testLatestAudioBatch() {
+    vizrack::StereoFrameRing ring(4);
+    const std::array<float, 10> input{1, 11, 2, 12, 3, 13, 4, 14, 5, 15};
+    std::array<float, 4> left{};
+    std::array<float, 4> right{};
+    const auto pop = [&](size_t maximum) {
+        return ring.popLatestPlanar(left.data(), right.data(), maximum);
+    };
+
+    ring.beginStream(48000);
+    CHECK(ring.pushInterleaved(input.data(), 2) == 2);
+    auto batch = pop(4);
+    CHECK(batch.count == 2 && batch.sampleRate == 48000 && batch.discontinuous);
+    CHECK(pop(4).count == 0);
+    CHECK(ring.pushInterleaved(input.data(), 2) == 2);
+    batch = pop(4);
+    CHECK(batch.count == 2 && !batch.discontinuous);
+
+    CHECK(ring.pushInterleaved(input.data(), 2) == 2);
+    ring.beginStream(96000);
+    CHECK(ring.pushInterleaved(input.data() + 4, 2) == 2);
+    batch = pop(4);
+    CHECK(batch.count == 2 && batch.sampleRate == 96000 && batch.discontinuous);
+    CHECK(left[0] == 3 && right[1] == 14);
+
+    CHECK(ring.pushInterleaved(input.data(), 5) == 4);
+    batch = pop(2);
+    CHECK(batch.count == 2 && batch.discontinuous);
+    CHECK(left[0] == 3 && right[1] == 14);
+    CHECK(ring.pushInterleaved(input.data() + 8, 1) == 1);
+    batch = pop(4);
+    CHECK(batch.count == 1 && batch.discontinuous);
+    CHECK(left[0] == 5 && right[0] == 15);
+
+    ring.beginStream(96000);
+    CHECK(ring.pushInterleaved(input.data(), 1) == 1);
+    batch = pop(4);
+    CHECK(batch.count == 1 && batch.sampleRate == 96000 && batch.discontinuous);
 }
 
 void checkDrawList(const vizrack::builtin::DrawList& drawList) {
@@ -701,51 +742,18 @@ void testStarGuitarCore() {
     engine.buildFrame(1920.0f, 1080.0f, drawList);
     CHECK(!drawList.commands().empty());
     CHECK(drawList.commands().front().primitive == DrawPrimitive::verticalGradient);
-    bool hasGroundRectangle = false;
-    bool hasSilhouetteBlock = false;
-    for (const auto& command : drawList.commands()) {
-        hasGroundRectangle =
-            hasGroundRectangle || command.primitive == DrawPrimitive::fillRectangle;
-        hasSilhouetteBlock =
-            hasSilhouetteBlock || command.primitive == DrawPrimitive::fillRectangle ||
-            command.primitive == DrawPrimitive::fillPolygon;
-    }
-    CHECK(hasGroundRectangle);
-    CHECK(hasSilhouetteBlock);
-    checkDrawList(drawList);
-
-    // Multiple parallax layers must be able to hold active objects at once
-    // (not one shared fixed-interval grid): drive a few more loud frames so
-    // the far (low-onset), mid (sustained-mid) and near (high-onset) layers
-    // all get a chance to spawn, then confirm more than one silhouette
-    // primitive is on screen simultaneously across varied depths (unit
-    // sizes differ per layer, so distinct rectangle widths are a proxy for
-    // "more than one layer populated").
-    for (int warmup = 0; warmup < 6; ++warmup) {
-        engine.update(left.size(), 1.0f / 60.0f);
-    }
-    DrawList multiLayer;
-    engine.buildFrame(1920.0f, 1080.0f, multiLayer);
-    checkDrawList(multiLayer);
-    size_t silhouetteCount = 0;
-    for (const auto& command : multiLayer.commands()) {
-        if (command.primitive == DrawPrimitive::fillRectangle ||
-            command.primitive == DrawPrimitive::fillPolygon) {
-            ++silhouetteCount;
-        }
-    }
-    CHECK(silhouetteCount > 4);
-
-    // Reset returns the engine to its construction-time state: rebuilding a
-    // frame right away must not carry over any scroll position or slots.
-    DrawList beforeReset;
-    DrawList afterConstruction;
-    engine.buildFrame(1280.0f, 720.0f, beforeReset);
-    engine.reset();
-    StarGuitarEngine fresh;
-    fresh.buildFrame(1280.0f, 720.0f, afterConstruction);
+    CHECK(drawList.commands().size() > 3);
     CHECK(drawList.commands().size() <= 4000);
     CHECK(drawList.points().size() <= 2000);
+    checkDrawList(drawList);
+
+    engine.reset();
+    engine.buildFrame(1280.0f, 720.0f, drawList);
+    StarGuitarEngine fresh;
+    DrawList afterConstruction;
+    fresh.buildFrame(1280.0f, 720.0f, afterConstruction);
+    CHECK(drawList.commands().size() == afterConstruction.commands().size());
+    CHECK(drawList.points().size() == afterConstruction.points().size());
 
     // No steady-state per-frame heap growth across many frames and several
     // window sizes, mirroring the other builtin engines' regression coverage.
@@ -775,6 +783,43 @@ void testStarGuitarCore() {
     engine.update(0, std::numeric_limits<float>::quiet_NaN());
     engine.buildFrame(std::numeric_limits<float>::infinity(), 480.0f, stress);
     CHECK(stress.commands().empty());
+}
+
+void testStarGuitarBandResponse() {
+    using vizrack::builtin::DrawList;
+    using vizrack::builtin::DrawPrimitive;
+    using vizrack::builtin::StarGuitarEngine;
+
+    const auto skyObjects = [](float frequency, uint32_t rate, size_t chunk, bool inverted) {
+        StarGuitarEngine engine;
+        engine.setSampleRate(rate);
+        const size_t total = rate / 2;
+        for (size_t start = 0; start < total; start += chunk) {
+            const size_t count = std::min(chunk, total - start);
+            for (size_t index = 0; index < count; ++index) {
+                const double t = static_cast<double>(start + index) / rate;
+                const auto sample = static_cast<float>(0.2 * std::sin(2 * std::numbers::pi * frequency * t));
+                engine.inputLeft()[index] = sample;
+                engine.inputRight()[index] = inverted ? -sample : sample;
+            }
+            engine.update(count, static_cast<float>(count) / static_cast<float>(rate));
+        }
+        DrawList drawList;
+        engine.buildFrame(1920.0f, 1080.0f, drawList);
+        std::array<size_t, 2> arms{};
+        for (const auto& command : drawList.commands()) {
+            if (command.y >= 400.0f || command.primary.rgb != 0xdce8ff) continue;
+            if (command.primitive == DrawPrimitive::fillRectangle) ++arms[0];
+            if (command.primitive == DrawPrimitive::line) ++arms[1];
+        }
+        return arms;
+    };
+
+    CHECK((skyObjects(5000, 48000, 800, false) == std::array<size_t, 2>{0, 0}));
+    CHECK((skyObjects(12000, 48000, 800, false) == std::array<size_t, 2>{2, 0}));
+    CHECK((skyObjects(18000, 48000, 800, false) == std::array<size_t, 2>{0, 2}));
+    CHECK(skyObjects(18000, 48000, 137, true) == skyObjects(18000, 48000, 800, false));
+    CHECK(skyObjects(18000, 96000, 1650, false) == skyObjects(18000, 48000, 800, false));
 }
 
 void testRhythmRippleCore() {
@@ -894,10 +939,7 @@ void testRhythmRippleCore() {
     CHECK(stress.commands().empty());
 }
 
-// Synthetic drum hits at known sample positions, fed through the engine in
-// 60fps chunks. Measures how far the effective ripple start (frame end minus
-// the ripple's start age) lags the true hit, and how many ripples are spawned
-// that belong to no hit.
+// Known sample positions let us match each detected ripple to one hit.
 struct DetectorTiming {
     int hits{};
     int detected{};
@@ -912,7 +954,7 @@ DetectorTiming measureDetector(Drum drum, bool withBed, bool swellOnly) {
     using vizrack::RhythmRippleOptions;
     using vizrack::builtin::RhythmRippleEngine;
     constexpr double kRate = 48000.0;
-    constexpr size_t kChunk = 800; // one 60fps frame
+    constexpr size_t kChunk = 128; // one analysis block at 48 kHz
     constexpr size_t kTotal = 48000 * 6;
     constexpr double kPi = 3.14159265358979323846;
 
@@ -938,8 +980,7 @@ DetectorTiming measureDetector(Drum drum, bool withBed, bool swellOnly) {
             signal[i] += static_cast<float>(0.4 * ramp * std::sin(2 * kPi * 55 * t));
         }
     } else {
-        // 8 hits, 0.55s apart, each at a sample offset that is not a multiple
-        // of the 800-sample chunk so frame quantization shows up.
+        // Vary the phase of each hit relative to the analysis block.
         for (int hit = 0; hit < 8; ++hit) {
             const size_t start = 24000 + static_cast<size_t>(hit) * 26400 + static_cast<size_t>(hit) * 137;
             onsets.push_back(start);
@@ -977,14 +1018,13 @@ DetectorTiming measureDetector(Drum drum, bool withBed, bool swellOnly) {
             left[i] = signal[offset + i];
             right[i] = signal[offset + i];
         }
-        engine.update(kChunk, 1.0f / 60.0f);
-        const double frameEnd = static_cast<double>(offset + kChunk) / kRate;
-        while (seenSpawns < engine.spawnedRippleCount()) {
-            ++seenSpawns;
-            // Several spawns in one frame all share the same lastSpawnStartAge
-            // only for the newest; the detector spawns at most one
-            // per band per block, so attribute the newest age to the batch.
+        engine.update(kChunk, static_cast<float>(kChunk / kRate));
+        const uint32_t spawns = engine.spawnedRippleCount();
+        if (spawns != seenSpawns) {
+            CHECK(spawns == seenSpawns + 1);
+            const double frameEnd = static_cast<double>(offset + kChunk - 1) / kRate;
             spawnTimes.push_back(frameEnd - static_cast<double>(engine.lastSpawnStartAge()));
+            seenSpawns = spawns;
         }
     }
 
@@ -997,7 +1037,7 @@ DetectorTiming measureDetector(Drum drum, bool withBed, bool swellOnly) {
         for (size_t index = 0; index < spawnTimes.size(); ++index) {
             if (used[index]) continue;
             const double latency = spawnTimes[index] - hitTime;
-            if (latency >= -0.005 && latency <= 0.15) {
+            if (latency >= 0.0 && latency <= 0.012) {
                 used[index] = true;
                 ++result.detected;
                 latencySum += latency;
@@ -1006,16 +1046,7 @@ DetectorTiming measureDetector(Drum drum, bool withBed, bool swellOnly) {
             }
         }
     }
-    // Spawns within the 150ms after a hit that are not its first one belong to
-    // that hit's ringing; count only spawns that are far from every hit.
-    for (size_t index = 0; index < spawnTimes.size(); ++index) {
-        bool nearHit = false;
-        for (const size_t onset : onsets) {
-            const double delta = spawnTimes[index] - static_cast<double>(onset) / kRate;
-            if (delta >= -0.005 && delta <= 0.25) nearHit = true;
-        }
-        if (!nearHit) ++result.extra;
-    }
+    result.extra = static_cast<int>(spawnTimes.size()) - result.detected;
     result.meanLatencyMs = result.detected > 0 ? latencySum * 1000.0 / result.detected : 0.0;
     return result;
 }
@@ -1047,32 +1078,77 @@ void testRhythmRippleDetectorTiming() {
     }
 }
 
-// A sync delay holds the ripple back: right after a hit it must not be drawn
-// yet (start age is negative), and it shows up once the delay has elapsed.
 void testRhythmRippleSyncDelay() {
-    using vizrack::RhythmRippleOptions;
     using vizrack::builtin::DrawList;
     using vizrack::builtin::RhythmRippleEngine;
 
     RhythmRippleEngine engine;
-    RhythmRippleOptions options{};
-    options.syncDelayMs = 200;
-    engine.setOptions(options);
-    engine.setSampleRate(48000);
-    auto left = engine.inputLeft();
-    auto right = engine.inputRight();
-    for (size_t i = 0; i < 800; ++i) {
-        left[i] = right[i] = i > 300 ? 0.8f * std::sin(static_cast<float>(i) * 0.05f) : 0.0f;
-    }
+    engine.setOptions({50, 50});
     DrawList drawList;
-    engine.update(800, 1.0f / 60.0f);
-    CHECK(engine.spawnedRippleCount() > 0);
-    CHECK(engine.lastSpawnStartAge() < -0.15f);
-    engine.buildFrame(1280.0f, 720.0f, drawList);
-    const size_t hiddenCommands = drawList.commands().size();
-    for (int frame = 0; frame < 16; ++frame) engine.update(0, 1.0f / 60.0f);
-    engine.buildFrame(1280.0f, 720.0f, drawList);
-    CHECK(drawList.commands().size() > hiddenCommands);
+    const auto drawsRipple = [&] {
+        engine.buildFrame(1280.0f, 720.0f, drawList);
+        return drawList.commands().size() > 1;
+    };
+    const auto feedHit = [&] {
+        std::fill_n(engine.inputLeft().begin(), 800, 0.0f);
+        std::fill_n(engine.inputRight().begin(), 800, 0.0f);
+        for (int block = 0; block < 6; ++block) engine.update(800);
+        for (size_t i = 640; i < 800; ++i) {
+            const float value = 0.8f * std::sin(static_cast<float>(i - 640) * 0.35f);
+            engine.inputLeft()[i] = value;
+            engine.inputRight()[i] = -value;
+        }
+        engine.update(800);
+    };
+
+    feedHit();
+    CHECK(engine.spawnedRippleCount() == 1);
+    const float due = -engine.lastSpawnStartAge();
+    CHECK(due > 0.04f && due <= 0.05f);
+    CHECK(!drawsRipple());
+    engine.update(0, due - 0.002f);
+    CHECK(!drawsRipple());
+    engine.update(0, 0.004f);
+    CHECK(drawsRipple());
+
+    engine.reset();
+    feedHit();
+    CHECK(engine.spawnedRippleCount() == 1);
+    engine.resetAudioInput();
+    engine.update(0, 0.06f);
+    CHECK(!drawsRipple());
+}
+
+void testRhythmRippleCloseHits() {
+    using vizrack::builtin::RhythmRippleEngine;
+    const auto rippleCount = [](uint32_t rate, size_t chunk) {
+        RhythmRippleEngine engine;
+        engine.setSampleRate(rate);
+        const size_t total = rate / 3;
+        for (size_t start = 0; start < total; start += chunk) {
+            const size_t count = std::min(chunk, total - start);
+            for (size_t index = 0; index < count; ++index) {
+                const double time = static_cast<double>(start + index) / rate;
+                const double kick = time - 0.100;
+                const double hat = time - 0.160;
+                float sample = 0.0f;
+                if (kick >= 0.0 && kick < 0.035) {
+                    sample = static_cast<float>(0.45 * std::sin(2 * std::numbers::pi * 95 * kick) *
+                                                std::exp(-kick / 0.012));
+                }
+                if (hat >= 0.0 && hat < 0.010) {
+                    sample = static_cast<float>(0.35 * std::sin(2 * std::numbers::pi * 5500 * hat) *
+                                                std::exp(-hat / 0.003));
+                }
+                engine.inputLeft()[index] = engine.inputRight()[index] = sample;
+            }
+            engine.update(count, static_cast<float>(count) / static_cast<float>(rate));
+        }
+        return engine.spawnedRippleCount();
+    };
+    CHECK(rippleCount(48000, 4000) == 2);
+    CHECK(rippleCount(48000, 137) == 2);
+    CHECK(rippleCount(96000, 1071) == 2);
 }
 
 void testSpectrum3dCore() {
@@ -1352,12 +1428,15 @@ int main() {
     testChannels();
     testPluginPaths(directory);
     testRing();
+    testLatestAudioBatch();
     testArtVisualizerCore();
     testCampfireCore();
     testStarGuitarCore();
+    testStarGuitarBandResponse();
     testRhythmRippleCore();
     testRhythmRippleDetectorTiming();
     testRhythmRippleSyncDelay();
+    testRhythmRippleCloseHits();
     testSpectrum3dCore();
     testOscilloscopeCore();
     testReconnect();

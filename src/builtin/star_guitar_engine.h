@@ -42,19 +42,13 @@ enum class StarGuitarObjectType : uint8_t {
 
 // A "Star Guitar" style rhythmic landscape, referencing the Chemical
 // Brothers video: several depth layers of scenery scroll past at different
-// speeds (parallax). What spawns, when, how big and in which layer is driven
-// by one idea applied across eight frequency sub-bands (see
-// docs/STAR_GUITAR_FREQUENCY_BANDS.md): a sub-band's *relative* rise over
-// its own recent baseline -- not an absolute level -- marks a peak; the
-// peak's height sets the spawned object's size, and which sub-band peaked
-// selects both the object type and which depth layer it spawns into. Every
-// spawn animates in with the same grow-from-ground motion, so the
-// distinction between "this is a real hit" and "this is ambient filler" is
-// expressed only through size, never through whether it animates at all.
+// speeds (parallax). A new rise in one of eight frequency sub-bands creates
+// scenery of the corresponding type, layer and size. Ambient scenery fills
+// lulls on the ground. See docs/STAR_GUITAR_FREQUENCY_BANDS.md.
 class StarGuitarEngine {
 public:
     static constexpr size_t kMaxSamples = 4096;
-    // Four depth layers, plus sky. Far is slowest/smallest, near is
+    // Four layers including sky. Far is slowest/smallest on the ground, near is
     // fastest/largest, selling parallax depth; sky scrolls independently.
     // Which frequency group drives which layer is set out in
     // docs/STAR_GUITAR_FREQUENCY_BANDS.md (near <- low, mid <- mid,
@@ -72,11 +66,7 @@ public:
     // Eight frequency sub-bands, low to high -- see
     // docs/STAR_GUITAR_FREQUENCY_BANDS.md for what each drives.
     static constexpr size_t kBandCount = 8;
-    // The seven cutoffs (Hz) splitting the eight sub-bands above -- the one
-    // place these numbers are written down. Every UI label or doc that needs
-    // to state a band's range reads this array rather than repeating the
-    // numbers, so they cannot drift out of sync with the actual filters (see
-    // analyzeSamples() in the .cpp, which uses this same array).
+    // Band edges shared by the filters and the UI labels.
     static constexpr std::array<float, kBandCount - 1> kBandCutoffsHz{
         80.0f, 300.0f, 1000.0f, 4000.0f, 6000.0f, 10000.0f, 16000.0f};
 
@@ -88,6 +78,7 @@ public:
     std::span<float> inputLeft() noexcept { return left_; }
     std::span<float> inputRight() noexcept { return right_; }
     void update(size_t sampleCount, float frameSeconds = 1.0f / 60.0f) noexcept;
+    void resetAudioInput() noexcept;
     void reset() noexcept;
 
     void buildFrame(float width, float height, DrawList& output);
@@ -124,26 +115,36 @@ private:
         size_t nextSlot{};         // round-robin cursor for the next spawn to reuse
     };
 
-    // Result of testing one sub-band for a peak this frame.
-    struct Peak {
-        bool fired{};
-        float magnitude{}; // the sub-band's own 0..1 level at the moment it peaked
+    // Fourth-order low/high pass from two identical Butterworth biquads.
+    struct Filter {
+        struct State {
+            double z1{};
+            double z2{};
+        };
+        std::array<std::array<State, 2>, 2> channels{};
+        double b0{1.0}, b1{}, b2{}, a1{}, a2{};
+
+        void configure(float cutoff, float rate, bool highPass) noexcept;
+        float process(float input, size_t channel) noexcept;
     };
 
-    void analyzeSamples(float frameScale) noexcept;
+    struct Band {
+        Filter lower;
+        Filter upper;
+        double energy{};
+        float reference{};
+        float cooldown{};
+        bool enabled{true};
+    };
+
+    void analyzeSamples(size_t sampleCount, std::array<bool, kLayerCount>& layerHits) noexcept;
     float nextRandom() noexcept;
     // Spawns into the next free slot in round-robin order; if every slot is
     // still occupied by an object that hasn't scrolled off screen yet, the
     // spawn is dropped rather than stomping (and visually truncating) that
     // still-active object.
-    void spawnInstance(Layer& layer, StarGuitarObjectType type, float sizeScale) noexcept;
-    // A sub-band "peaks" when its current level rises sharply relative to
-    // its own recent baseline (not merely above some fixed number) and
-    // enough time has passed since the last peak on that sub-band
-    // (`cooldown`). This is the one rule every sub-band uses -- see
-    // docs/STAR_GUITAR_FREQUENCY_BANDS.md.
-    Peak detectPeak(float level, float baseline, float& cooldown, float cooldownSeconds,
-                   float relativeThreshold, float floorLevel) noexcept;
+    void spawnInstance(Layer& layer, StarGuitarObjectType type, float sizeScale,
+                       float age = 0.0f) noexcept;
     // Ambient fallback: spawns a small filler object on a jittered timer so a
     // layer doesn't sit empty through a stretch with no qualifying peak.
     // Always a fixed, modest size -- real peaks are what get to be big.
@@ -168,20 +169,13 @@ private:
 
     std::array<float, kMaxSamples> left_{};
     std::array<float, kMaxSamples> right_{};
-    size_t sampleCount_{};
     std::atomic<uint32_t> sampleRate_{48000};
-
-    // Eight sub-bands from seven cascaded one-pole low-pass filters at
-    // increasing cutoffs; each sub-band is the residual between consecutive
-    // filters (the last is the residual above the highest cutoff). See
-    // docs/STAR_GUITAR_FREQUENCY_BANDS.md for the cutoffs and what each
-    // sub-band is meant to capture and drive.
-    std::array<float, kBandCount - 1> bandFilters_{};
-    std::array<float, kBandCount> bandBaseline_{};  // slow baseline each peak test compares against
-    std::array<float, kBandCount> bandCooldown_{};
-    std::array<Peak, kBandCount> bandPeak_{};        // this frame's result, set by analyzeSamples()
-
-    float overallLevel_{}; // mean of all 8 band targets this frame, for the silence gate
+    uint32_t analysisRate_{};
+    size_t blockFill_{};
+    std::array<Band, kBandCount> bands_{};
+    double blockEnergy_{};
+    float overallLevel_{};
+    float emptySeconds_{};
 
     float silenceSeconds_{}; // time the overall signal has stayed below the silence floor
     bool silenceBuildingSpawned_{}; // edge-trigger guard for the silence-transition building

@@ -18,14 +18,6 @@ constexpr float kReferenceHeight = 1080.0f;
 // Keeps a fresh spawn from landing clipped at the very edge of the frame.
 constexpr float kEdgeMargin = 130.0f;
 
-// Maps the chunk's RMS to the 0..1 level the silence gate looks at.
-constexpr float kOnsetGain = 5.5f;
-
-// Silence gate, same shape as StarGuitarEngine's: below this the source has
-// effectively stopped, so no ripple spawns.
-constexpr float kSilenceLevel = 0.03f;
-constexpr float kSilenceHoldSeconds = 0.4f;
-
 // Ripple visual lifetime and impact flash timing.
 constexpr float kRippleLifetimeSeconds = 0.85f;
 constexpr float kFlashLifetimeSeconds = 0.12f;
@@ -79,9 +71,12 @@ constexpr float kEnvelopeLogBias = 1.0e-4f;
 constexpr float kMagnitudeRefineSeconds = 0.040f;
 // Back-dating is capped so a long stall never spawns an already-dead ripple.
 constexpr float kMaxBackdateSeconds = 0.10f;
+constexpr float kAnalysisBlockSeconds = 128.0f / 48000.0f;
+constexpr float kMergeWindowSeconds = 0.012f;
+constexpr float kInputGapSeconds = 0.1f;
 
 float finiteSample(float value) noexcept {
-    return std::isfinite(value) ? value : 0.0f;
+    return std::isfinite(value) ? std::clamp(value, -1.0f, 1.0f) : 0.0f;
 }
 
 float clampUnit(float value) noexcept {
@@ -132,45 +127,52 @@ void RhythmRippleEngine::setSampleRate(uint32_t sampleRate) noexcept {
 }
 
 void RhythmRippleEngine::update(size_t sampleCount, float frameSeconds) noexcept {
-    const float safeSeconds = std::isfinite(frameSeconds)
-                                  ? std::clamp(frameSeconds, 1.0f / 240.0f, 1.0f / 10.0f)
-                                  : 1.0f / 60.0f;
+    const float elapsed = std::isfinite(frameSeconds) ? std::max(0.0f, frameSeconds) : 1.0f / 60.0f;
 
-    if (sampleCount > 0) {
-        sampleCount_ = std::min(sampleCount, kMaxSamples);
-        analyzeSamples(safeSeconds);
-    } else {
-        overallLevel_ *= std::pow(0.96f, safeSeconds * 60.0f);
-    }
-
-    if (overallLevel_ < kSilenceLevel) {
-        silenceSeconds_ += safeSeconds;
-    } else {
-        silenceSeconds_ = 0.0f;
-    }
-
+    // Age existing ripples before creating any with an age relative to this frame.
     for (auto& ripple : ripples_) {
         if (!ripple.active) continue;
-        ripple.age += safeSeconds;
+        ripple.age += elapsed;
         if (ripple.age >= kRippleLifetimeSeconds) ripple.active = false;
+    }
+
+    if (sampleCount == 0) {
+        emptySeconds_ += elapsed;
+        return;
+    }
+    const uint32_t sampleRate = sampleRate_.load(std::memory_order_acquire);
+    if (sampleRate != analysisRate_) resetAudioInput();
+    if (emptySeconds_ >= kInputGapSeconds) clearDetector();
+    emptySeconds_ = 0.0f;
+    analysisRate_ = sampleRate;
+    analyzeSamples(std::min(sampleCount, kMaxSamples), sampleRate);
+}
+
+void RhythmRippleEngine::clearDetector() noexcept {
+    channels_ = {};
+    blockFill_ = 0;
+    bands_ = {};
+    mergeSeconds_ = 0.0f;
+    mergeSlot_ = kMaxRipples;
+}
+
+void RhythmRippleEngine::resetAudioInput() noexcept {
+    clearDetector();
+    analysisRate_ = 0;
+    emptySeconds_ = 0.0f;
+    for (auto& ripple : ripples_) {
+        if (ripple.age < 0.0f) ripple.active = false;
     }
 }
 
 void RhythmRippleEngine::reset() noexcept {
-    sampleCount_ = 0;
-    overallLevel_ = 0.0f;
-    silenceSeconds_ = 0.0f;
+    resetAudioInput();
     ripples_ = {};
     nextRippleSlot_ = 0;
     spawnSerial_ = 0;
     spawnedCount_ = 0;
     lastSpawnStartAge_ = 0.0f;
     randomState_ = 0xc2b2ae35u;
-    lowStage1_ = 0.0f;
-    lowStage2_ = 0.0f;
-    midLowpass_ = 0.0f;
-    blockFill_ = 0;
-    bands_ = {};
 }
 
 void RhythmRippleEngine::dropRippleAt(float x, float y, float width, float height) noexcept {
@@ -182,11 +184,12 @@ void RhythmRippleEngine::dropRippleAt(float x, float y, float width, float heigh
                   std::clamp(y / height, 0.0f, 1.0f) * kReferenceHeight, kClickMagnitude);
 }
 
-void RhythmRippleEngine::analyzeSamples(float safeSeconds) noexcept {
-    const float rate = static_cast<float>(sampleRate_.load(std::memory_order_acquire));
+void RhythmRippleEngine::analyzeSamples(size_t sampleCount, uint32_t sampleRate) noexcept {
+    const float rate = static_cast<float>(sampleRate);
     const float lowCoefficient = 1.0f - std::exp(-2.0f * kPi * kLowSplitHz / rate);
     const float midCoefficient = 1.0f - std::exp(-2.0f * kPi * kMidSplitHz / rate);
-    const float blockSeconds = static_cast<float>(kBlockSamples) / rate;
+    const size_t blockSamples = static_cast<size_t>(std::lround(kAnalysisBlockSeconds * rate));
+    const float blockSeconds = static_cast<float>(blockSamples) / rate;
     const size_t lagBlocks = std::clamp<size_t>(
         static_cast<size_t>(kFluxLagSeconds / blockSeconds + 0.5f), 2, kHistoryBlocks - 1);
     const float threshold = thresholdFromSensitivity(options_.sensitivity);
@@ -199,39 +202,29 @@ void RhythmRippleEngine::analyzeSamples(float safeSeconds) noexcept {
         release[band] = 1.0f - std::exp(-1.0f / (kBandTuning[band].releaseSeconds * rate));
     }
 
-    // The silence gate is decided up front from the whole chunk so the first
-    // hit after a silent stretch is not swallowed by the previous frame's
-    // silence counter.
-    double energy = 0.0;
-    for (size_t index = 0; index < sampleCount_; ++index) {
-        const float mono = (finiteSample(left_[index]) + finiteSample(right_[index])) * 0.5f;
-        energy += static_cast<double>(mono) * mono;
-    }
-    overallLevel_ = clampUnit(
-        std::sqrt(static_cast<float>(energy / static_cast<double>(std::max<size_t>(1, sampleCount_)))) *
-        kOnsetGain);
-    const bool gateOpen =
-        overallLevel_ >= kSilenceLevel || silenceSeconds_ + safeSeconds < kSilenceHoldSeconds;
-
-    for (size_t index = 0; index < sampleCount_; ++index) {
-        const float mono = (finiteSample(left_[index]) + finiteSample(right_[index])) * 0.5f;
-        lowStage1_ += lowCoefficient * (mono - lowStage1_);
-        lowStage2_ += lowCoefficient * (lowStage1_ - lowStage2_);
-        midLowpass_ += midCoefficient * (mono - midLowpass_);
-        const std::array<float, kBandCount> signal{lowStage2_, midLowpass_ - lowStage1_,
-                                                   mono - midLowpass_};
+    for (size_t index = 0; index < sampleCount; ++index) {
+        std::array<float, kBandCount> rectified{};
+        const std::array<float, 2> samples{finiteSample(left_[index]), finiteSample(right_[index])};
+        for (size_t channelIndex = 0; channelIndex < channels_.size(); ++channelIndex) {
+            Channel& channel = channels_[channelIndex];
+            const float sample = samples[channelIndex];
+            channel.lowStage1 += lowCoefficient * (sample - channel.lowStage1);
+            channel.lowStage2 += lowCoefficient * (channel.lowStage1 - channel.lowStage2);
+            channel.midLowpass += midCoefficient * (sample - channel.midLowpass);
+            rectified[0] += std::fabs(channel.lowStage2);
+            rectified[1] += std::fabs(channel.midLowpass - channel.lowStage1);
+            rectified[2] += std::fabs(sample - channel.midLowpass);
+        }
         for (size_t band = 0; band < kBandCount; ++band) {
-            const float rectified = std::fabs(signal[band]);
+            const float level = rectified[band] * 0.5f;
             float& envelope = bands_[band].envelope;
-            envelope += (rectified > envelope ? attack[band] : release[band]) * (rectified - envelope);
+            envelope += (level > envelope ? attack[band] : release[band]) * (level - envelope);
         }
 
-        if (++blockFill_ < kBlockSamples) continue;
+        if (++blockFill_ < blockSamples) continue;
         blockFill_ = 0;
-
-        // How long ago (seconds) this block ended, relative to the end of the
-        // chunk -- i.e. to "now". It becomes the ripple's starting age.
-        const float secondsAgo = static_cast<float>(sampleCount_ - 1 - index) / rate;
+        mergeSeconds_ = std::max(0.0f, mergeSeconds_ - blockSeconds);
+        const float secondsAgo = static_cast<float>(sampleCount - 1 - index) / rate;
 
         for (size_t bandIndex = 0; bandIndex < kBandCount; ++bandIndex) {
             Band& band = bands_[bandIndex];
@@ -260,18 +253,16 @@ void RhythmRippleEngine::analyzeSamples(float safeSeconds) noexcept {
             band.historyCount = std::min(band.historyCount + 1, kHistoryBlocks);
 
             if (flux < threshold * 0.5f) band.armed = true;
-            if (!gateOpen || !band.armed || band.refractorySeconds > 0.0f ||
+            if (!band.armed || band.refractorySeconds > 0.0f ||
                 flux <= threshold || band.envelope <= tuning.envelopeFloor) {
                 continue;
             }
 
             band.armed = false;
             band.refractorySeconds = tuning.refractorySeconds;
-            const float x = kEdgeMargin + nextRandom() * (kReferenceWidth - kEdgeMargin * 2.0f);
-            const float y = kEdgeMargin + nextRandom() * (kReferenceHeight - kEdgeMargin * 2.0f);
             const float magnitude = clampUnit(band.envelope * tuning.magnitudeGain);
             const float startAge = std::min(secondsAgo, kMaxBackdateSeconds) - syncDelaySeconds;
-            const size_t slot = spawnRippleAt(x, y, magnitude, startAge, tuning.radiusScale);
+            const size_t slot = registerHit(magnitude, startAge, tuning.radiusScale);
             if (slot < kMaxRipples) {
                 band.refineSlot = slot;
                 band.refineSeed = ripples_[slot].seed;
@@ -279,6 +270,25 @@ void RhythmRippleEngine::analyzeSamples(float safeSeconds) noexcept {
             }
         }
     }
+}
+
+size_t RhythmRippleEngine::registerHit(float magnitude, float startAge, float radiusScale) noexcept {
+    if (mergeSeconds_ > 0.0f) {
+        if (mergeSlot_ == kMaxRipples) return kMaxRipples;
+        auto& ripple = ripples_[mergeSlot_];
+        if (ripple.active && ripple.seed == mergeSeed_) {
+            ripple.magnitude = std::max(ripple.magnitude, clampUnit(0.55f + magnitude * 0.6f));
+            ripple.radiusScale = std::max(ripple.radiusScale, radiusScale);
+            return mergeSlot_;
+        }
+    }
+
+    const float x = kEdgeMargin + nextRandom() * (kReferenceWidth - kEdgeMargin * 2.0f);
+    const float y = kEdgeMargin + nextRandom() * (kReferenceHeight - kEdgeMargin * 2.0f);
+    mergeSeconds_ = kMergeWindowSeconds;
+    mergeSlot_ = spawnRippleAt(x, y, magnitude, startAge, radiusScale);
+    if (mergeSlot_ < kMaxRipples) mergeSeed_ = ripples_[mergeSlot_].seed;
+    return mergeSlot_;
 }
 
 float RhythmRippleEngine::nextRandom() noexcept {
@@ -307,10 +317,7 @@ size_t RhythmRippleEngine::spawnRippleAt(float x, float y, float magnitude, floa
         lastSpawnStartAge_ = startAge;
         return index;
     }
-    // Every slot is still occupied by a still-active ripple -- drop this
-    // spawn rather than truncating one mid-lifecycle. This does not violate
-    // "exactly one ripple per accepted hit": the hit was still accepted and
-    // gated exactly once, it simply found no free slot to render into.
+    // Keep active ripples intact when the pool is full.
     return kMaxRipples;
 }
 
