@@ -90,12 +90,6 @@ bool OscilloscopeView::attach(HINSTANCE instance, HWND parent, std::string& erro
         hwnd_ = nullptr;
         return false;
     }
-    titleFont_ = CreateFontW(-static_cast<int>(kOverlayTitleSize), 0, 0, 0, FW_BOLD, FALSE, FALSE,
-                             FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             CLEARTYPE_QUALITY, DEFAULT_PITCH, kOverlayFontFamily);
-    smallFont_ = CreateFontW(-static_cast<int>(kOverlaySmallSize), 0, 0, 0, FW_NORMAL, FALSE, FALSE,
-                             FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                             CLEARTYPE_QUALITY, DEFAULT_PITCH, kOverlayFontFamily);
     return true;
 }
 
@@ -106,8 +100,6 @@ void OscilloscopeView::detach() {
         hwnd_ = nullptr;
     }
     if (highResTimer_) { timeEndPeriod(1); highResTimer_ = false; }
-    if (titleFont_) { DeleteObject(titleFont_); titleFont_ = nullptr; }
-    if (smallFont_) { DeleteObject(smallFont_); smallFont_ = nullptr; }
     backBuffer_.reset();
     engine_.reset();
 }
@@ -150,34 +142,39 @@ void OscilloscopeView::updateSamples() {
 
 void OscilloscopeView::drawOverlay(HDC dc, const RECT& client) const {
     const auto info = engine_.frameInfo();
-    const int width = client.right;
-    const int height = client.bottom;
-    const int centers[] = {height / 4, height * 3 / 4};
-    SetBkMode(dc, TRANSPARENT);
-    HFONT previousFont = static_cast<HFONT>(SelectObject(dc, titleFont_));
-    SetTextColor(dc, RGB(145, 168, 174));
+    const float scale = overlayScale(hwnd_);
+    const float width = static_cast<float>(client.right) / scale;
+    const float height = static_cast<float>(client.bottom) / scale;
+    Gdiplus::Graphics graphics(dc);
+    scaleOverlay(graphics, scale);
+    Gdiplus::Font titleFont = overlayTitleFont();
+    Gdiplus::Font smallFont = overlaySmallFont();
+    Gdiplus::SolidBrush muted(Gdiplus::Color(145, 168, 174));
     const std::wstring title =
         trw(info.options.historyMode ? Str::ScopeTitleHistory : Str::ScopeTitleWaveform);
-    TextOutW(dc, 12, 10, title.c_str(), static_cast<int>(title.size()));
-    SelectObject(dc, smallFont_);
+    graphics.DrawString(title.c_str(), -1, &titleFont, {12.0f, 10.0f}, &muted);
     const std::wstring status = std::to_wstring(info.sampleRate) + L" Hz  |  " +
                                 std::to_wstring(info.options.fps) + L" FPS";
-    SetTextAlign(dc, TA_RIGHT | TA_TOP);
-    TextOutW(dc, width - 12, 10, status.c_str(), static_cast<int>(status.size()));
+    const bool statusFits = overlayTextWidth(graphics, title, titleFont) +
+                            overlayTextWidth(graphics, status, smallFont) + 36.0f <= width;
+    Gdiplus::StringFormat right;
+    right.SetAlignment(Gdiplus::StringAlignmentFar);
+    graphics.DrawString(status.c_str(), -1, &smallFont,
+                        {width - 12.0f, statusFits ? 12.0f : 34.0f}, &right, &muted);
     const std::wstring hint = trw(Str::ScopeHintRightClick);
-    TextOutW(dc, width - 12, height - 24, hint.c_str(), static_cast<int>(hint.size()));
-    SetTextAlign(dc, TA_LEFT | TA_TOP);
-    SetTextColor(dc, RGB(58, 214, 174));
-    TextOutW(dc, 12, std::max(32, centers[0] - 20), L"L", 1);
-    SetTextColor(dc, RGB(85, 168, 255));
-    TextOutW(dc, 12, std::max(32, centers[1] - 20), L"R", 1);
+    graphics.DrawString(hint.c_str(), -1, &smallFont,
+                        {width - 12.0f, height - smallFont.GetHeight(&graphics) - 5.0f}, &right, &muted);
+    Gdiplus::SolidBrush leftChannel(Gdiplus::Color(58, 214, 174));
+    Gdiplus::SolidBrush rightChannel(Gdiplus::Color(85, 168, 255));
+    graphics.DrawString(L"L", 1, &smallFont, {12.0f, std::max(34.0f, height / 4 - 20.0f)}, &leftChannel);
+    graphics.DrawString(L"R", 1, &smallFont, {12.0f, std::max(34.0f, height * 3 / 4 - 20.0f)}, &rightChannel);
     if (!info.options.historyMode && !info.hasSignalTrace) {
-        RECT textRect = client;
-        SetTextColor(dc, RGB(145, 168, 174));
-        DrawTextW(dc, trw(Str::ScopePlaySomeAudio).c_str(), -1, &textRect,
-                  DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        Gdiplus::StringFormat center;
+        center.SetAlignment(Gdiplus::StringAlignmentCenter);
+        center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+        graphics.DrawString(trw(Str::ScopePlaySomeAudio).c_str(), -1, &smallFont,
+                            {12.0f, 0.0f, width - 24.0f, height}, &center, &muted);
     }
-    SelectObject(dc, previousFont);
 }
 
 void OscilloscopeView::paint() {

@@ -752,7 +752,11 @@ LRESULT MainWindow::proc(UINT message, WPARAM wParam, LPARAM lParam) {
         }
         case WM_GETMINMAXINFO: {
             auto* info = reinterpret_cast<MINMAXINFO*>(lParam);
-            info->ptMinTrackSize = {320, 240};
+            const UINT dpi = GetDpiForWindow(hwnd_);
+            if (dpi != 0) {
+                info->ptMinTrackSize.x = std::max<LONG>(info->ptMinTrackSize.x, MulDiv(320, dpi, 96));
+                info->ptMinTrackSize.y = std::max<LONG>(info->ptMinTrackSize.y, MulDiv(240, dpi, 96));
+            }
             return 0;
         }
         case WM_CLOSE:

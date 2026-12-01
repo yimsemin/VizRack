@@ -171,6 +171,10 @@ void Spectrum3dView::updateSamples() {
 void Spectrum3dView::drawOverlay(HDC dc, float width, float height) const {
     const auto info = engine_.frameInfo();
     Gdiplus::Graphics graphics(dc);
+    const float scale = overlayScale(hwnd_);
+    scaleOverlay(graphics, scale);
+    width /= scale;
+    height /= scale;
     Gdiplus::Font title = overlayTitleFont();
     Gdiplus::Font smallFont = overlaySmallFont();
     Gdiplus::SolidBrush bright(Gdiplus::Color(220, 225, 242, 247));
@@ -180,21 +184,21 @@ void Spectrum3dView::drawOverlay(HDC dc, float width, float height) const {
     const std::wstring status = fromUtf8(std::string(info.colors.name));
     Gdiplus::StringFormat right;
     right.SetAlignment(Gdiplus::StringAlignmentFar);
+    const bool statusFits = overlayTextWidth(graphics, styleName, title) +
+                            overlayTextWidth(graphics, status, smallFont) + 48.0f <= width;
     graphics.DrawString(status.c_str(), -1, &smallFont,
-                        {width - 218.0f, 16.0f, 200.0f, 20.0f}, &right, &dim);
-    const std::wstring tagline = trw(Str::Spectrum3dTagline);
-    graphics.DrawString(tagline.c_str(), -1, &smallFont, {18.0f, height - 27.0f}, &dim);
-    const std::wstring hint = trw(Str::HintRightClickOptions);
-    graphics.DrawString(hint.c_str(), -1, &smallFont,
-                        {width - 208.0f, height - 27.0f, 190.0f, 18.0f}, &right, &dim);
+                        {width - 18.0f, statusFits ? 16.0f : 39.0f}, &right, &dim);
+    const float footerTop = drawOverlayFooter(graphics, smallFont, dim, width, height,
+                                              trw(Str::Spectrum3dTagline), trw(Str::HintRightClickOptions));
     if (style_ == 0) {
         const std::wstring dragHint = trw(Str::HintDragRotate);
         graphics.DrawString(dragHint.c_str(), -1, &smallFont,
-                            {width - 308.0f, height - 47.0f, 290.0f, 18.0f}, &right, &dim);
+                            {width - 18.0f, footerTop - smallFont.GetHeight(&graphics) - 2.0f},
+                            &right, &dim);
     }
     if (!inspiration_.empty()) {
-        const std::wstring inspiration = fromUtf8(inspiration_);
-        graphics.DrawString(inspiration.c_str(), -1, &smallFont, {18.0f, 34.0f}, &dim);
+        drawOverlayInspiration(graphics, smallFont, dim, fromUtf8(inspiration_),
+                               width, statusFits ? 39.0f : 62.0f);
     }
 }
 
