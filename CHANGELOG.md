@@ -11,7 +11,11 @@ ZIP attached. How these notes are written and cut: `docs/RELEASE_NOTES_STYLE.md`
 
 ## [Unreleased]
 
-_Cleaner music response in Star Guitar and more closely timed rain in Rhythm Ripple._
+_A cumulative spectrum for listening sessions, cleaner music response in Star Guitar, and more closely timed rain in Rhythm Ripple._
+
+### Added
+
+- **Cumulative Spectrum.** Average the frequency balance as music plays and compare it with a fixed reference. Hover over a band for its range and dB values. The right-click menu links to each reference and includes Robert Harley's ten frequency regions and Stereophile's bass, midrange, and treble guide.
 
 ### Fixed
 
