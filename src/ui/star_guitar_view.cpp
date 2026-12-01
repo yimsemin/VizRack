@@ -132,22 +132,20 @@ void StarGuitarView::updateSamples() {
 
 void StarGuitarView::drawOverlay(HDC dc, float width, float height) const {
     Gdiplus::Graphics graphics(dc);
+    const float scale = overlayScale(hwnd_);
+    scaleOverlay(graphics, scale);
+    width /= scale;
+    height /= scale;
     Gdiplus::Font title = overlayTitleFont();
     Gdiplus::Font smallFont = overlaySmallFont();
     Gdiplus::SolidBrush bright(Gdiplus::Color(175, 210, 226, 244));
     Gdiplus::SolidBrush dim(Gdiplus::Color(105, 150, 172, 198));
     const std::wstring name = overlayCaps(trw(Str::PluginNameStarGuitar));
     graphics.DrawString(name.c_str(), -1, &title, {18.0f, 14.0f}, &bright);
-    const std::wstring tagline = trw(Str::StarGuitarTagline);
-    graphics.DrawString(tagline.c_str(), -1, &smallFont, {18.0f, height - 27.0f}, &dim);
-    Gdiplus::StringFormat right;
-    right.SetAlignment(Gdiplus::StringAlignmentFar);
-    const std::wstring hint = trw(Str::HintRightClickOptions);
-    graphics.DrawString(hint.c_str(), -1, &smallFont,
-                        {width - 208.0f, height - 27.0f, 190.0f, 18.0f}, &right, &dim);
+    drawOverlayFooter(graphics, smallFont, dim, width, height,
+                      trw(Str::StarGuitarTagline), trw(Str::HintRightClickOptions));
     if (!inspiration_.empty()) {
-        const std::wstring inspiration = fromUtf8(inspiration_);
-        graphics.DrawString(inspiration.c_str(), -1, &smallFont, {18.0f, 34.0f}, &dim);
+        drawOverlayInspiration(graphics, smallFont, dim, fromUtf8(inspiration_), width, 39.0f);
     }
 }
 

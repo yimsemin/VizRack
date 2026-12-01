@@ -20,7 +20,7 @@ public:
     GdiDrawListRenderer& operator=(const GdiDrawListRenderer&) = delete;
 
     bool available() const noexcept { return gdiplusToken_ != 0; }
-    void render(HDC dc, const builtin::DrawList& list);
+    void render(HDC dc, const builtin::DrawList& list, float scale = 1.0f);
 
 private:
     std::span<const Gdiplus::PointF> pointsFor(const builtin::DrawList& list,

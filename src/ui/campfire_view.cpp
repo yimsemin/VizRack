@@ -137,19 +137,18 @@ void CampfireView::updateSamples() {
 
 void CampfireView::drawOverlay(HDC dc, float width, float height) const {
     Gdiplus::Graphics graphics(dc);
+    const float scale = overlayScale(hwnd_);
+    scaleOverlay(graphics, scale);
+    width /= scale;
+    height /= scale;
     Gdiplus::Font title = overlayTitleFont();
     Gdiplus::Font smallFont = overlaySmallFont();
     Gdiplus::SolidBrush warm(Gdiplus::Color(175, 244, 220, 188));
     Gdiplus::SolidBrush dim(Gdiplus::Color(105, 188, 165, 145));
     const std::wstring name = overlayCaps(trw(Str::PluginNameCampfire));
     graphics.DrawString(name.c_str(), -1, &title, {18.0f, 14.0f}, &warm);
-    const std::wstring tagline = trw(Str::CampfireTagline);
-    graphics.DrawString(tagline.c_str(), -1, &smallFont, {18.0f, height - 27.0f}, &dim);
-    Gdiplus::StringFormat right;
-    right.SetAlignment(Gdiplus::StringAlignmentFar);
-    const std::wstring hint = trw(Str::HintRightClickOptions);
-    graphics.DrawString(hint.c_str(), -1, &smallFont,
-                        {width - 208.0f, height - 27.0f, 190.0f, 18.0f}, &right, &dim);
+    drawOverlayFooter(graphics, smallFont, dim, width, height,
+                      trw(Str::CampfireTagline), trw(Str::HintRightClickOptions));
 }
 
 void CampfireView::paint() {
