@@ -99,6 +99,9 @@ with VizRack.
 If the problem persists, check `data\logs\vizrack.log`. A crash may also leave a
 `data\crash-*.dmp` file next to it.
 
+If VizRack opens a settings file with an unsupported format version, it runs
+with temporary defaults and keeps the original file.
+
 ## Portable storage and audio handling
 
 Settings, plug-in locations and logs are all stored in the `data` folder next to

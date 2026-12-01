@@ -118,22 +118,30 @@ SettingsLoadResult loadSettings(const std::filesystem::path& path) {
     SettingsLoadResult result;
     std::ifstream input(path, std::ios::binary);
     if (!input) {
+        std::error_code error;
+        if (std::filesystem::exists(path, error) || error) {
+            result.preserveFile = true;
+            result.warning = "Could not open the settings file; using defaults without saving.";
+        }
         return result;
     }
     std::ostringstream contents;
     contents << input.rdbuf();
     if (!input.good() && !input.eof()) {
-        result.warning = "Could not read the settings file; using defaults.";
+        result.preserveFile = true;
+        result.warning = "Could not read the settings file; using defaults without saving.";
         return result;
     }
     const std::string json = contents.str();
     if (json.find('{') == std::string::npos || json.find('}') == std::string::npos) {
-        result.warning = "The settings file is malformed; using defaults.";
+        result.preserveFile = true;
+        result.warning = "The settings file is malformed; using defaults without saving.";
         return result;
     }
     const auto schemaVersion = readInt(json, "schemaVersion");
     if (!schemaVersion || *schemaVersion != kSettingsSchemaVersion) {
-        result.warning = "Unsupported settings file version; using defaults.";
+        result.preserveFile = true;
+        result.warning = "Unsupported settings file version; using defaults without saving.";
         return result;
     }
     if (auto value = readBool(json, "followDefaultDevice")) result.value.followDefaultDevice = *value;

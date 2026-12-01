@@ -11,6 +11,10 @@ ZIP attached. How these notes are written and cut: `docs/RELEASE_NOTES_STYLE.md`
 
 ## [Unreleased]
 
+### Fixed
+
+- **Settings.** VizRack preserves unsupported or unreadable settings files when it opens with defaults.
+
 ## [0.5.0] - 2026-10-21
 
 _Rhythm Ripple, a rain-on-water visualizer that lands on the beat, and a freely rotating 3D cascade._

@@ -123,6 +123,7 @@ bool App::initialize(std::string& error) {
 
     const auto loadedSettings = loadSettings(paths_.settings);
     settings_ = loadedSettings.value;
+    preserveSettingsFile_ = loadedSettings.preserveFile;
     if (!loadedSettings.warning.empty()) logger_.warning(loadedSettings.warning);
     setUiLanguage(resolveUiLanguage(settings_.uiLanguage));
     logger_.info("UI language: " + std::string(uiLanguageToken(currentUiLanguage())) +
@@ -597,7 +598,7 @@ void App::saveCurrentPluginState() {
 }
 
 void App::saveSettingsNow() {
-    if (!portableWritable_) return;
+    if (!portableWritable_ || preserveSettingsFile_) return;
     std::string error;
     if (!saveSettings(paths_.settings, settings_, error)) logger_.warning(error);
 }

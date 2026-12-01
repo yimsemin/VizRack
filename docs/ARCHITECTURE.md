@@ -258,8 +258,9 @@ and CRC32. Invalid state is quarantined and the plug-in starts with defaults.
 Missing state on first use is normal and silent. Restore diagnostics for a
 successfully opened plug-in are written only to the log, not the window status.
 Stable IDs isolate state across plug-ins; never rename a released ID without an
-explicit migration. Unsupported settings schema versions are rejected instead
-of being partially interpreted. There is no AppData or registry fallback.
+explicit migration. If the settings file is unreadable or uses an unsupported
+schema, VizRack uses temporary defaults and preserves the file. There is no
+AppData or registry fallback.
 
 ## Shutdown order
 

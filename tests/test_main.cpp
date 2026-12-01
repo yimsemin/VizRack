@@ -104,6 +104,8 @@ void testSettings(const std::filesystem::path& directory) {
     const auto loaded = vizrack::loadSettings(path);
     CHECK(loaded.loaded);
     CHECK(loaded.value.fixedDeviceId == original.fixedDeviceId);
+    CHECK(!loaded.preserveFile);
+    CHECK(!vizrack::loadSettings(directory / L"missing-settings.json").preserveFile);
     CHECK(loaded.value.selectedPluginId == original.selectedPluginId);
     CHECK(loaded.value.uiLanguage == "ko");
     CHECK(loaded.value.windowX == original.windowX);
@@ -144,7 +146,8 @@ void testSettings(const std::filesystem::path& directory) {
         std::ofstream output(damaged, std::ios::binary);
         output << "not-json";
     }
-    CHECK(!vizrack::loadSettings(damaged).loaded);
+    const auto damagedResult = vizrack::loadSettings(damaged);
+    CHECK(!damagedResult.loaded && damagedResult.preserveFile);
 
     const auto unsupported = directory / L"unsupported-settings.json";
     {
@@ -154,6 +157,7 @@ void testSettings(const std::filesystem::path& directory) {
     const auto unsupportedResult = vizrack::loadSettings(unsupported);
     CHECK(!unsupportedResult.loaded);
     CHECK(!unsupportedResult.warning.empty());
+    CHECK(unsupportedResult.preserveFile);
 
     const auto badLanguage = directory / L"bad-language.json";
     {
