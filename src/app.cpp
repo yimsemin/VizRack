@@ -101,7 +101,7 @@ App::App(HINSTANCE instance)
     : instance_(instance), vstHost_(audioRing_, logger_), oscilloscope_(audioRing_),
       artVisualizer_(audioRing_), campfire_(audioRing_), spectrum3d_(audioRing_, 0),
       joyDivision_(audioRing_, 1), starGuitar_(audioRing_), rhythmRipple_(audioRing_),
-      capture_(audioRing_, logger_) {}
+      cumulativeSpectrum_(audioRing_), capture_(audioRing_, logger_) {}
 
 App::~App() { shutdown(); }
 
@@ -254,6 +254,7 @@ bool App::initialize(std::string& error) {
         joyDivision_.resize(width, height);
         starGuitar_.resize(width, height);
         rhythmRipple_.resize(width, height);
+        cumulativeSpectrum_.resize(width, height);
     });
     window_->setEditorScaleHandler([this](float scale) { vstHost_.setEditorContentScale(scale); });
 
@@ -442,6 +443,8 @@ bool App::startBuiltInPlugin(const PluginDefinition& definition, std::string& er
         attached = starGuitar_.attach(instance_, window_->pluginParent(), error);
     } else if (definition.id == "builtin-rhythmripple") {
         attached = rhythmRipple_.attach(instance_, window_->pluginParent(), error);
+    } else if (definition.id == "builtin-cumulative-spectrum") {
+        attached = cumulativeSpectrum_.attach(instance_, window_->pluginParent(), error);
     } else {
         error = "Unsupported built-in visualizer: " + definition.id;
     }
@@ -609,7 +612,7 @@ void App::logEnvironment() {
 bool App::builtInViewActive() const noexcept {
     return oscilloscope_.active() || artVisualizer_.active() || campfire_.active() ||
            spectrum3d_.active() || joyDivision_.active() || starGuitar_.active() ||
-           rhythmRipple_.active();
+           rhythmRipple_.active() || cumulativeSpectrum_.active();
 }
 
 const PluginDefinition* App::activeBuiltInDefinition() const {
@@ -624,6 +627,7 @@ void App::detachBuiltInViews() {
     joyDivision_.detach();
     starGuitar_.detach();
     rhythmRipple_.detach();
+    cumulativeSpectrum_.detach();
     activeBuiltInPluginId_.clear();
 }
 
@@ -635,6 +639,7 @@ void App::applyOverlayVisibility() {
     joyDivision_.setShowOverlay(settings_.showOverlayText);
     starGuitar_.setShowOverlay(settings_.showOverlayText);
     rhythmRipple_.setShowOverlay(settings_.showOverlayText);
+    cumulativeSpectrum_.setShowOverlay(settings_.showOverlayText);
 }
 
 void App::shutdown() {
