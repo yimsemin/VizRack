@@ -127,7 +127,18 @@ writes them to the log.
 
 You need the **Desktop development with C++** workload of Visual Studio Build
 Tools 2026, the Windows SDK, CMake 4.2 or newer and Git, plus a local Steinberg
-VST 3 SDK checkout. From a Developer PowerShell:
+VST 3 SDK checkout. From a Developer PowerShell, restore the pinned SDK once:
+
+```powershell
+git clone --branch v3.8.1_build_84 --recurse-submodules https://github.com/steinbergmedia/vst3sdk.git external/vst3sdk
+```
+
+An existing checkout at the same revision can be supplied with
+`-DVIZRACK_VST3_SDK_PATH=<path>` when configuring. For a local checkout whose
+submodules are missing, run `git submodule update --init --recursive` from
+that SDK directory. The build checks the SDK commit and submodule revisions.
+
+Build and verify:
 
 ```powershell
 cmake --preset vs2026-x64

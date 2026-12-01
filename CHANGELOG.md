@@ -19,6 +19,7 @@ _Cleaner music response in Star Guitar and more closely timed rain in Rhythm Rip
 - **Rhythm Ripple.** Sync delay starts at the detected hit, and near-simultaneous band detections share a ripple.
 - **Stereo response.** Star Guitar and Rhythm Ripple react to sounds that cancel when mixed to mono.
 - **Settings.** VizRack preserves unsupported or unreadable settings files when it opens with defaults.
+- **Portable ZIP.** Includes the Korean README and Star Guitar frequency-band guide.
 
 ## [0.5.0] - 2026-10-21
 
