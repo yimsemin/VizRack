@@ -1,5 +1,5 @@
 #!/bin/sh
-# 1) 커밋 메시지에서 AI 생성 표식과 co-author 트레일러를 제거한다.
+# 1) 커밋 메시지에서 AI 생성 표식, co-author 트레일러, AI 세션 링크 트레일러를 제거한다.
 # 2) 제목 형식(`type(scope): 요약`, 72자 이내, 마침표 없음)을 검사한다.
 # 권고가 아니라 하드 게이트다. commit -m / 에디터 / amend / cherry-pick 등
 # 모든 경로에서 실행된다(--no-verify 로만 우회). 줄 전체가 표식일 때만 지우고,
@@ -13,7 +13,7 @@ grep -vaiE \
   -e "^[[:space:]]*co-authored-by:.*($vendors)" \
   -e "^[[:space:]]*(assisted|authored|generated)-by:.*($vendors)" \
   -e "^[[:space:]]*(🤖[[:space:]]*)?generated (with|by) .*($vendors)" \
-  -e '^[[:space:]]*🤖' \
+  -e '^[[:space:]]*🤖'   -e '^[[:space:]]*claude-session:' \
   "$msg_file" > "$tmp" || true
 awk '
   { lines[NR] = $0 }
