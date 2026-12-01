@@ -388,6 +388,7 @@ void WasapiCapture::run() {
                      toUtf8(status.deviceId) + "' sampleRate=" +
                      std::to_string(status.format.sampleRate) + " channels=" +
                      std::to_string(status.format.channels) + " format=" + status.format.sampleFormat);
+        ring_.beginStream(session.parsed.sampleRate);
         if (formatCallback_) formatCallback_(session.parsed.sampleRate);
         policy.connected();
         publish(CaptureState::running, channelStatusText(session.parsed.channels));
@@ -435,6 +436,9 @@ void WasapiCapture::run() {
                 DWORD flags = 0;
                 hr = session.capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
                 if (FAILED(hr)) break;
+                if ((flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) != 0) {
+                    ring_.beginStream(session.parsed.sampleRate);
+                }
                 size_t offset = 0;
                 while (offset < frames) {
                     const size_t count = std::min<size_t>(frames - offset, session.bufferFrames);

@@ -32,7 +32,6 @@ public:
     bool attach(HINSTANCE instance, HWND parent, std::string& error);
     void detach();
     void resize(int width, int height);
-    void setSampleRate(uint32_t sampleRate) noexcept;
     void setInspiration(std::string inspiration) { inspiration_ = std::move(inspiration); }
     void setShowOverlay(bool show);
     bool active() const noexcept { return hwnd_ != nullptr; }

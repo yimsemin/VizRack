@@ -43,8 +43,8 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
     message(FATAL_ERROR "VizRack must be built for x64")
 endif()
 
-option(VIZRACK_FETCH_VST3_SDK "Fetch the pinned Steinberg VST3 SDK" ON)
-set(VIZRACK_VST3_SDK_PATH "" CACHE PATH "Use an existing VST3 SDK checkout instead of FetchContent")
+set(VIZRACK_VST3_SDK_PATH "${CMAKE_CURRENT_SOURCE_DIR}/external/vst3sdk"
+    CACHE PATH "Local checkout of the pinned Steinberg VST3 SDK")
 
 include(cmake/Vst3Sdk.cmake)
 
@@ -151,7 +151,8 @@ set_target_properties(VizRack PROPERTIES
 install(TARGETS VizRack RUNTIME DESTINATION .)
 install(FILES README.md README.ko.md LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)
 install(FILES licenses/Steinberg-VST3-SDK-MIT.txt DESTINATION licenses)
-install(FILES docs/ARCHITECTURE.md docs/BUILTIN_VISUALIZER_CORE.md DESTINATION docs)
+install(FILES docs/ARCHITECTURE.md docs/BUILTIN_VISUALIZER_CORE.md
+    docs/STAR_GUITAR_FREQUENCY_BANDS.md DESTINATION docs)
 
 if(VIZRACK_BUILD_TESTS)
     enable_testing()

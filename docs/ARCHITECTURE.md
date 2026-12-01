@@ -59,6 +59,11 @@ accumulating latency. Only the selected visualization consumes the ring. The
 VST processing thread sends periodic silence while idle so meters can preserve
 their decay behavior; the built-in view needs no additional worker thread.
 
+Star Guitar and Rhythm Ripple consume the latest contiguous batch along with
+its sample rate. The ring identifies skipped frames and WASAPI stream
+boundaries. On a break, the views reset the detectors before feeding the next
+batch. Existing scenery and visible ripples can continue animating.
+
 ## Built-in portability boundary
 
 `src/builtin` is a standard C++20 target with no Windows, graphics-API, VST3, I/O
@@ -73,7 +78,7 @@ change procedure: [`BUILTIN_VISUALIZER_CORE.md`](BUILTIN_VISUALIZER_CORE.md).
 The UI ships in English (the neutral default) and Korean. `App::initialize`
 resolves `Settings::uiLanguage` (`auto` / `en` / `ko`) through `resolveUiLanguage()`
 — `auto` reads the first OS preferred UI language, falling back to English — and
-calls `setUiLanguage()` before the window is built. Settings ▸ Language switches
+calls `setUiLanguage()` before the window is built. View ▸ Language switches
 it live and rebuilds the menu bar.
 
 Every user-facing string comes from `core/i18n`: `tr(Str)` for UTF-8, `trw(Str)`
@@ -188,7 +193,7 @@ portable settings schema.
 `builtin-spectrum3d` and `builtin-joydivision` share one `Spectrum3dEngine`: a
 hand-written 1024-point radix-2 FFT feeds 40 log-spaced bands whose newest spectrum is
 pushed to the front of a fixed 72-slice history buffer while older slices recede. The
-slice cadence is driven by measured frame time so 15/30/60 FPS scroll alike.
+slice cadence follows elapsed time so scrolling stays consistent across refresh rates.
 `builtin-spectrum3d` renders a quarter-view perspective **surface** — filled strips
 between consecutive time slices plus rib outlines (`CLASSIC CASCADE`).
 `builtin-joydivision` stacks hidden-line ridge curves at full strength (no depth fade)
@@ -258,8 +263,9 @@ and CRC32. Invalid state is quarantined and the plug-in starts with defaults.
 Missing state on first use is normal and silent. Restore diagnostics for a
 successfully opened plug-in are written only to the log, not the window status.
 Stable IDs isolate state across plug-ins; never rename a released ID without an
-explicit migration. Unsupported settings schema versions are rejected instead
-of being partially interpreted. There is no AppData or registry fallback.
+explicit migration. If the settings file is unreadable or uses an unsupported
+schema, VizRack uses temporary defaults and preserves the file. There is no
+AppData or registry fallback.
 
 ## Shutdown order
 

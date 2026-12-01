@@ -11,6 +11,16 @@ ZIP attached. How these notes are written and cut: `docs/RELEASE_NOTES_STYLE.md`
 
 ## [Unreleased]
 
+_Cleaner music response in Star Guitar and more closely timed rain in Rhythm Ripple._
+
+### Fixed
+
+- **Star Guitar.** New rises bring in scenery, and the sky responds more selectively to high frequencies.
+- **Rhythm Ripple.** Sync delay starts at the detected hit, and near-simultaneous band detections share a ripple.
+- **Stereo response.** Star Guitar and Rhythm Ripple react to sounds that cancel when mixed to mono.
+- **Settings.** VizRack preserves unsupported or unreadable settings files when it opens with defaults.
+- **Portable ZIP.** Includes the Korean README and Star Guitar frequency-band guide.
+
 ## [0.5.0] - 2026-10-21
 
 _Rhythm Ripple, a rain-on-water visualizer that lands on the beat, and a freely rotating 3D cascade._

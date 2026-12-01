@@ -30,7 +30,7 @@ float elapsedSeconds(std::chrono::steady_clock::time_point& previous) {
     }
     const float elapsed = std::chrono::duration<float>(now - previous).count();
     previous = now;
-    return std::clamp(elapsed, 1.0f / 240.0f, 1.0f / 15.0f);
+    return elapsed;
 }
 
 void appendValueMenu(HMENU parent, const wchar_t* label, UINT commandBase, int currentValue) {
@@ -96,6 +96,7 @@ bool RhythmRippleView::attach(HINSTANCE instance, HWND parent, std::string& erro
                 formatWindowsError(GetLastError());
         return false;
     }
+    ring_.discardOlderThan(0);
     lastUpdate_ = std::chrono::steady_clock::now();
     if (!SetTimer(hwnd_, kRefreshTimer, 16, nullptr)) {
         error = "Failed to start the built-in rhythm ripple refresh timer.";
@@ -123,10 +124,6 @@ void RhythmRippleView::resize(int width, int height) {
                  SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-void RhythmRippleView::setSampleRate(uint32_t sampleRate) noexcept {
-    engine_.setSampleRate(sampleRate);
-}
-
 void RhythmRippleView::setShowOverlay(bool show) {
     if (showOverlay_ == show) return;
     showOverlay_ = show;
@@ -134,11 +131,12 @@ void RhythmRippleView::setShowOverlay(bool show) {
 }
 
 void RhythmRippleView::updateSamples() {
-    ring_.discardOlderThan(builtin::RhythmRippleEngine::kMaxSamples);
     auto left = engine_.inputLeft();
     auto right = engine_.inputRight();
-    const size_t count = ring_.popPlanar(left.data(), right.data(), left.size());
-    engine_.update(count, elapsedSeconds(lastUpdate_));
+    const auto batch = ring_.popLatestPlanar(left.data(), right.data(), left.size());
+    if (batch.discontinuous) engine_.resetAudioInput();
+    if (batch.count != 0) engine_.setSampleRate(batch.sampleRate);
+    engine_.update(batch.count, elapsedSeconds(lastUpdate_));
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
