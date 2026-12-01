@@ -3,7 +3,7 @@
 ## Steinberg VST 3 SDK
 
 This project uses the Steinberg VST 3 SDK, pinned to tag `v3.8.1_build_84`
-(`3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96`) and obtained at build time from
+(`3cdf9ca5d1f5b1b21e0a86832aa4abe55607bd96`) and restored before building from
 <https://github.com/steinbergmedia/vst3sdk>.
 
 The SDK source tree is not redistributed with this project, but portions of

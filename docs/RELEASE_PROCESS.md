@@ -61,8 +61,9 @@ create GitHub releases outside this flow.
    `## [Unreleased]` in `CHANGELOG.md` reads the way the release should,
    including the italic one-line lead under the heading.
 2. Bump `project(VizRack VERSION X.Y.Z ...)` in `CMakeLists.txt`.
-3. Build Release, run `ctest`, `--smoke-test`, then `scripts\package.ps1` (it
-   writes `out/package/VizRack-win-x64.zip.sha256`).
+3. Build Release, run `ctest` and `--smoke-test`, then run
+   `scripts\package.ps1`. It uses the configured build's CMake install manifest
+   to stage the ZIP, and writes the ZIP and its SHA-256 under `out/package`.
 4. Generate the notes:
 
    ```powershell

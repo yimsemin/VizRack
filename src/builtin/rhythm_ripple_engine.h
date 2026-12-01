@@ -22,24 +22,10 @@ struct RhythmRippleOptions {
 
 namespace builtin {
 
-// "Rhythm Ripple": rain falling on a still, dark puddle in time with the
-// music. Every accepted hit spawns exactly one raindrop-ripple at a fully
-// random point on the surface -- there is no lane, no single "current beat"
-// position, and no limit to one at a time: a busy passage can and should
-// drop several raindrops in close succession, just like real rain speeding
-// up with the music. A click drops one more by hand (dropRippleAt).
-//
-// Hits are found per band, not on the overall level. The signal is split
-// into low (kick), mid (snare/body) and high (hats) bands; each band follows
-// a rectified envelope that is sampled every kBlockSamples and compared in
-// the log domain with the value a few milliseconds earlier. A jump above the
-// sensitivity threshold fires immediately -- the detector never waits for
-// the peak -- and the ripple is back-dated to the block where the jump
-// happened, so it starts as far into its life as the hit already is rather
-// than at the frame boundary. A band that fired keeps raising its ripple's
-// magnitude for a few more milliseconds, so the size still follows the real
-// peak. A low-band ripple is drawn larger and a high-band one smaller.
-// There is deliberately no tempo estimation: rain does not wait its turn.
+// Low, mid and high envelope rises trigger ripples at random positions.
+// Near-simultaneous rises share a ripple without holding back the first hit.
+// Detected hits retain their position within the audio batch. A click drops
+// a ripple immediately at the cursor.
 class RhythmRippleEngine {
 public:
     static constexpr size_t kMaxSamples = 4096;
@@ -55,6 +41,7 @@ public:
     std::span<float> inputLeft() noexcept { return left_; }
     std::span<float> inputRight() noexcept { return right_; }
     void update(size_t sampleCount, float frameSeconds = 1.0f / 60.0f) noexcept;
+    void resetAudioInput() noexcept;
     void reset() noexcept;
 
     // Drops one ripple at a point of the render area (pixels within a
@@ -89,8 +76,12 @@ private:
     };
 
     static constexpr size_t kBandCount = 3;
-    static constexpr size_t kBlockSamples = 128;
     static constexpr size_t kHistoryBlocks = 16;
+    struct Channel {
+        float lowStage1{};
+        float lowStage2{};
+        float midLowpass{};
+    };
     struct Band {
         float envelope{};
         std::array<float, kHistoryBlocks> history{};
@@ -106,9 +97,9 @@ private:
         float refineSeconds{};
     };
 
-    // Filters the chunk into bands, evaluates each band's envelope every
-    // kBlockSamples and spawns ripples directly.
-    void analyzeSamples(float safeSeconds) noexcept;
+    void clearDetector() noexcept;
+    void analyzeSamples(size_t sampleCount, uint32_t sampleRate) noexcept;
+    size_t registerHit(float magnitude, float startAge, float radiusScale) noexcept;
     float nextRandom() noexcept;
     // Spawns a raindrop at an explicit position. `startAge` back-dates
     // (positive) or delays (negative) the ripple; returns its pool slot, or
@@ -121,17 +112,15 @@ private:
 
     std::array<float, kMaxSamples> left_{};
     std::array<float, kMaxSamples> right_{};
-    size_t sampleCount_{};
     std::atomic<uint32_t> sampleRate_{48000};
-
-    float lowStage1_{};
-    float lowStage2_{};
-    float midLowpass_{};
+    uint32_t analysisRate_{};
+    std::array<Channel, 2> channels_{};
     size_t blockFill_{};
     std::array<Band, kBandCount> bands_{};
-
-    float overallLevel_{}; // drives the silence gate
-    float silenceSeconds_{};
+    float emptySeconds_{};
+    float mergeSeconds_{};
+    size_t mergeSlot_{kMaxRipples};
+    uint32_t mergeSeed_{};
 
     std::array<Ripple, kMaxRipples> ripples_{};
     size_t nextRippleSlot_{};

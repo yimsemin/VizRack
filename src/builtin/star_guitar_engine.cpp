@@ -7,8 +7,6 @@
 namespace vizrack::builtin {
 namespace {
 
-constexpr float kPi = std::numbers::pi_v<float>;
-
 // World/reference-pixel grid: object spacing and scroll speed are expressed in
 // units that assume a 1920px-wide reference frame, then scaled to the actual
 // render size. This keeps the scene feeling the same regardless of window
@@ -25,12 +23,6 @@ constexpr float kGrowInSeconds = 0.22f;
 // typical real hit, so it reads as background rather than competing with one.
 constexpr float kAmbientSizeScale = 0.6f;
 
-// Band i is the residual between filter i-1 and filter i (band 0 is
-// everything below the first cutoff; the last band is everything above the
-// last cutoff). Cutoffs themselves live in StarGuitarEngine::kBandCutoffsHz
-// (the header) so the UI's sensitivity-menu labels can read the same array
-// instead of repeating the numbers -- see
-// docs/STAR_GUITAR_FREQUENCY_BANDS.md.
 // Per-band RMS-to-0..1 gain: higher bands carry less raw energy in a typical
 // mix, so they get progressively more gain to land in a comparable range.
 constexpr std::array<float, StarGuitarEngine::kBandCount> kBandGain{
@@ -52,10 +44,18 @@ constexpr std::array<float, StarGuitarEngine::kBandCount> kBandFloor{
 // docs/STAR_GUITAR_FREQUENCY_BANDS.md): low = bands {0,1}, mid = {2,3},
 // treble = {4,5}, air = {6,7}. Each pair shares one sensitivity setting and
 // spawns into one depth layer.
-constexpr size_t kBandLow0 = 0, kBandLow1 = 1;
-constexpr size_t kBandMid0 = 2, kBandMid1 = 3;
-constexpr size_t kBandTreble0 = 4, kBandTreble1 = 5;
-constexpr size_t kBandAir0 = 6, kBandAir1 = 7;
+constexpr std::array<StarGuitarObjectType, StarGuitarEngine::kBandCount> kBandObjects{
+    StarGuitarObjectType::signalMarker, StarGuitarObjectType::pine,
+    StarGuitarObjectType::tree, StarGuitarObjectType::pole,
+    StarGuitarObjectType::buildingA, StarGuitarObjectType::buildingB,
+    StarGuitarObjectType::star, StarGuitarObjectType::starDiagonal};
+constexpr std::array<size_t, 4> kBandLayers{
+    StarGuitarEngine::kNearLayer, StarGuitarEngine::kMidLayer,
+    StarGuitarEngine::kFarLayer, StarGuitarEngine::kSkyLayer};
+constexpr float kAnalysisBlockSeconds = 0.020f;
+constexpr float kLevelReleaseSeconds = 0.16f;
+constexpr float kInputGapSeconds = 0.1f;
+constexpr float kSilenceLevel = 0.005f;
 
 // The raw (uncalibrated) 0-100 -> threshold curve: 0 is very insensitive
 // (1.10, a huge relative jump needed), 100 is very sensitive (0.15, a small
@@ -100,18 +100,11 @@ float growEase(float t) noexcept {
 }
 
 float finiteSample(float value) noexcept {
-    return std::isfinite(value) ? value : 0.0f;
+    return std::isfinite(value) ? std::clamp(value, -1.0f, 1.0f) : 0.0f;
 }
 
 float clampUnit(float value) noexcept {
     return std::clamp(value, 0.0f, 1.0f);
-}
-
-float frameFollow(float current, float target, float attack, float release,
-                  float frameScale) noexcept {
-    const float base = target > current ? attack : release;
-    const float coefficient = 1.0f - std::pow(1.0f - base, frameScale);
-    return current + (target - current) * coefficient;
 }
 
 uint32_t hashCombine(uint32_t a, uint32_t b) noexcept {
@@ -186,149 +179,79 @@ void StarGuitarEngine::setSampleRate(uint32_t sampleRate) noexcept {
     }
 }
 
+void StarGuitarEngine::Filter::configure(float cutoff, float rate, bool highPass) noexcept {
+    const double angle = 2.0 * std::numbers::pi * cutoff / rate;
+    const double cosine = std::cos(angle);
+    const double alpha = std::sin(angle) / std::numbers::sqrt2;
+    const double inverse = 1.0 / (1.0 + alpha);
+    b0 = (1.0 + (highPass ? cosine : -cosine)) * 0.5 * inverse;
+    b1 = (highPass ? -2.0 : 2.0) * b0;
+    b2 = b0;
+    a1 = -2.0 * cosine * inverse;
+    a2 = (1.0 - alpha) * inverse;
+}
+
+float StarGuitarEngine::Filter::process(float input, size_t channel) noexcept {
+    double sample = input;
+    for (auto& stage : channels[channel]) {
+        const double output = b0 * sample + stage.z1;
+        stage.z1 = b1 * sample - a1 * output + stage.z2;
+        stage.z2 = b2 * sample - a2 * output;
+        sample = output;
+    }
+    return static_cast<float>(sample);
+}
+
 void StarGuitarEngine::update(size_t sampleCount, float frameSeconds) noexcept {
-    const float safeSeconds = std::isfinite(frameSeconds)
-                                  ? std::clamp(frameSeconds, 1.0f / 240.0f, 1.0f / 10.0f)
-                                  : 1.0f / 60.0f;
-    const float frameScale = safeSeconds * 60.0f;
-
-    for (auto& cooldown : bandCooldown_) cooldown = std::max(0.0f, cooldown - safeSeconds);
-
-    if (sampleCount > 0) {
-        sampleCount_ = std::min(sampleCount, kMaxSamples);
-        analyzeSamples(frameScale);
-    } else {
-        for (auto& baseline : bandBaseline_) baseline *= std::pow(0.985f, frameScale);
-        overallLevel_ *= std::pow(0.96f, frameScale);
-        bandPeak_ = {};
-    }
-
-    // Silence gate: below this the track has effectively stopped (or a long
-    // gap is playing), so every spawn source goes quiet instead of
-    // continuing to produce scenery.
-    constexpr float kSilenceLevel = 0.025f;
-    constexpr float kSilenceHoldSeconds = 0.4f;
-    if (overallLevel_ < kSilenceLevel) {
-        silenceSeconds_ += safeSeconds;
-    } else {
-        silenceSeconds_ = 0.0f;
-    }
-    const bool audible = silenceSeconds_ < kSilenceHoldSeconds;
-
-    // A full second of silence reads as a track/section change, not just a
-    // gap between hits -- send one oversized building through the near layer
-    // as a visual "beat" for that transition. Edge-triggered on
-    // silenceSeconds_ crossing the threshold so it fires once per gap, not
-    // every frame the gap continues.
-    constexpr float kSilenceBuildingSeconds = 1.0f;
-    constexpr float kSilenceBuildingSizeScale = 2.0f;
-    if (silenceSeconds_ >= kSilenceBuildingSeconds) {
-        if (!silenceBuildingSpawned_) {
-            spawnInstance(layers_[kNearLayer], StarGuitarObjectType::buildingB,
-                         kSilenceBuildingSizeScale);
-            silenceBuildingSpawned_ = true;
-        }
-    } else {
-        silenceBuildingSpawned_ = false;
-    }
-
+    const float elapsed = std::isfinite(frameSeconds) ? std::max(0.0f, frameSeconds) : 1.0f / 60.0f;
     for (auto& layer : layers_) {
         for (auto& instance : layer.objects) {
             if (!instance.active) continue;
-            instance.traveled += layer.speed * safeSeconds;
-            instance.age += safeSeconds;
-            // Objects are reclaimed lazily in buildFrame once they scroll
-            // fully off screen (screen width varies per call), so no
-            // fixed-lifetime cutoff is needed here.
+            instance.traveled += layer.speed * elapsed;
+            instance.age += elapsed;
         }
     }
 
-    if (!audible) {
-        // Pin every idle timer at its base interval instead of letting it
-        // run down during silence -- otherwise the instant the song resumes,
-        // every ambient fallback that "should" have fired during the gap
-        // fires all at once.
-        for (auto& layer : layers_) {
+    std::array<bool, kLayerCount> layerHits{};
+    if (sampleCount > 0) {
+        if (emptySeconds_ >= kInputGapSeconds) resetAudioInput();
+        emptySeconds_ = 0.0f;
+        analyzeSamples(std::min(sampleCount, kMaxSamples), layerHits);
+    } else {
+        emptySeconds_ += elapsed;
+        if (emptySeconds_ >= kInputGapSeconds) overallLevel_ = 0.0f;
+    }
+
+    silenceSeconds_ = overallLevel_ < kSilenceLevel ? silenceSeconds_ + elapsed : 0.0f;
+    if (silenceSeconds_ >= 1.0f && !silenceBuildingSpawned_) {
+        spawnInstance(layers_[kNearLayer], StarGuitarObjectType::buildingB, 2.0f);
+        silenceBuildingSpawned_ = true;
+    }
+    if (silenceSeconds_ == 0.0f) silenceBuildingSpawned_ = false;
+
+    constexpr std::array<StarGuitarObjectType, 3> ambientObjects{
+        StarGuitarObjectType::buildingB, StarGuitarObjectType::pole, StarGuitarObjectType::pine};
+    for (size_t index = 0; index < ambientObjects.size(); ++index) {
+        auto& layer = layers_[index];
+        if (silenceSeconds_ >= 0.4f || layerHits[index]) {
             layer.idleTimer = layer.baseIntervalSeconds;
+        } else {
+            spawnAmbient(layer, ambientObjects[index], elapsed);
         }
-        return;
-    }
-
-    // Near layer <- low group (<300Hz, the "쿵"): the sub-bass sub-band
-    // spawns a streetlight/signal marker, the kick-body sub-band a pine tree.
-    bool nearGotPeak = false;
-    if (bandPeak_[kBandLow0].fired) {
-        spawnInstance(layers_[kNearLayer], StarGuitarObjectType::signalMarker,
-                     sizeFromMagnitude(bandPeak_[kBandLow0].magnitude));
-        nearGotPeak = true;
-    }
-    if (bandPeak_[kBandLow1].fired) {
-        spawnInstance(layers_[kNearLayer], StarGuitarObjectType::pine,
-                     sizeFromMagnitude(bandPeak_[kBandLow1].magnitude));
-        nearGotPeak = true;
-    }
-    if (!nearGotPeak) {
-        // Near layer's ambient filler must stay one of its two real object
-        // types (see docs/STAR_GUITAR_FREQUENCY_BANDS.md) -- a building here
-        // was a bug, not a design choice.
-        spawnAmbient(layers_[kNearLayer], StarGuitarObjectType::pine, safeSeconds);
-    }
-
-    // Mid layer <- mid group (300Hz-1kHz spawns a tree, 1-4kHz a pole).
-    bool midGotPeak = false;
-    if (bandPeak_[kBandMid0].fired) {
-        spawnInstance(layers_[kMidLayer], StarGuitarObjectType::tree,
-                     sizeFromMagnitude(bandPeak_[kBandMid0].magnitude));
-        midGotPeak = true;
-    }
-    if (bandPeak_[kBandMid1].fired) {
-        spawnInstance(layers_[kMidLayer], StarGuitarObjectType::pole,
-                     sizeFromMagnitude(bandPeak_[kBandMid1].magnitude));
-        midGotPeak = true;
-    }
-    if (!midGotPeak) {
-        spawnAmbient(layers_[kMidLayer], nextRandom() < 0.5f ? StarGuitarObjectType::pole
-                                                              : StarGuitarObjectType::tree,
-                    safeSeconds);
-    }
-
-    // Far layer <- treble group (4-6kHz spawns a stepped building silhouette,
-    // 6-10kHz a plain building).
-    bool farGotPeak = false;
-    if (bandPeak_[kBandTreble0].fired) {
-        spawnInstance(layers_[kFarLayer], StarGuitarObjectType::buildingC,
-                     sizeFromMagnitude(bandPeak_[kBandTreble0].magnitude));
-        farGotPeak = true;
-    }
-    if (bandPeak_[kBandTreble1].fired) {
-        spawnInstance(layers_[kFarLayer], StarGuitarObjectType::buildingA,
-                     sizeFromMagnitude(bandPeak_[kBandTreble1].magnitude));
-        farGotPeak = true;
-    }
-    if (!farGotPeak) {
-        spawnAmbient(layers_[kFarLayer], StarGuitarObjectType::buildingB, safeSeconds);
-    }
-
-    // Sky <- air group (10-16kHz spawns a star, >16kHz its 45-degree-rotated
-    // variant). No ambient fallback: the sky only ever reflects an actual
-    // air-band peak.
-    if (bandPeak_[kBandAir0].fired) {
-        spawnInstance(layers_[kSkyLayer], StarGuitarObjectType::star,
-                     sizeFromMagnitude(bandPeak_[kBandAir0].magnitude));
-    }
-    if (bandPeak_[kBandAir1].fired) {
-        spawnInstance(layers_[kSkyLayer], StarGuitarObjectType::starDiagonal,
-                     sizeFromMagnitude(bandPeak_[kBandAir1].magnitude));
     }
 }
 
-void StarGuitarEngine::reset() noexcept {
-    sampleCount_ = 0;
-    bandFilters_ = {};
-    bandBaseline_ = {};
-    bandCooldown_ = {};
-    bandPeak_ = {};
+void StarGuitarEngine::resetAudioInput() noexcept {
+    analysisRate_ = 0;
+    blockFill_ = 0;
+    bands_ = {};
+    blockEnergy_ = 0.0;
     overallLevel_ = 0.0f;
+    emptySeconds_ = 0.0f;
+}
+
+void StarGuitarEngine::reset() noexcept {
+    resetAudioInput();
     silenceSeconds_ = 0.0f;
     silenceBuildingSpawned_ = false;
     spawnSerial_ = 0;
@@ -340,64 +263,83 @@ void StarGuitarEngine::reset() noexcept {
     }
 }
 
-void StarGuitarEngine::analyzeSamples(float frameScale) noexcept {
-    // Seven cascaded one-pole low-pass filters at increasing cutoffs split
-    // the signal into eight sub-bands by taking successive residuals. See
-    // docs/STAR_GUITAR_FREQUENCY_BANDS.md for why these specific cutoffs
-    // were chosen and what each sub-band is meant to capture.
-    const float rate = static_cast<float>(sampleRate_.load(std::memory_order_acquire));
-    std::array<float, kBandCount - 1> coefficients{};
-    for (size_t i = 0; i < coefficients.size(); ++i) {
-        coefficients[i] = 1.0f - std::exp(-2.0f * kPi * kBandCutoffsHz[i] / rate);
-    }
-
-    std::array<double, kBandCount> energy{};
-    for (size_t index = 0; index < sampleCount_; ++index) {
-        const float left = finiteSample(left_[index]);
-        const float right = finiteSample(right_[index]);
-        const float mono = (left + right) * 0.5f;
-        for (size_t i = 0; i < bandFilters_.size(); ++i) {
-            bandFilters_[i] += coefficients[i] * (mono - bandFilters_[i]);
+void StarGuitarEngine::analyzeSamples(size_t sampleCount,
+                                     std::array<bool, kLayerCount>& layerHits) noexcept {
+    const uint32_t sampleRate = sampleRate_.load(std::memory_order_acquire);
+    const float rate = static_cast<float>(sampleRate);
+    if (sampleRate != analysisRate_) {
+        resetAudioInput();
+        analysisRate_ = sampleRate;
+        const float nyquist = rate * 0.5f;
+        for (size_t index = 0; index < bands_.size(); ++index) {
+            auto& band = bands_[index];
+            if (index != 0) {
+                const float lower = kBandCutoffsHz[index - 1];
+                band.enabled = lower < nyquist;
+                if (!band.enabled) continue;
+                band.lower.configure(lower, rate, true);
+            }
+            if (index < kBandCutoffsHz.size() && kBandCutoffsHz[index] < nyquist) {
+                band.upper.configure(kBandCutoffsHz[index], rate, false);
+            }
         }
-        float previous = 0.0f;
-        for (size_t i = 0; i < bandFilters_.size(); ++i) {
-            const float value = bandFilters_[i] - previous;
-            energy[i] += static_cast<double>(value) * value;
-            previous = bandFilters_[i];
-        }
-        const float topValue = mono - previous;
-        energy[kBandCount - 1] += static_cast<double>(topValue) * topValue;
     }
 
-    const float divisor = static_cast<float>(std::max<size_t>(1, sampleCount_));
-    std::array<float, kBandCount> target{};
-    for (size_t i = 0; i < kBandCount; ++i) {
-        target[i] =
-            clampUnit(std::sqrt(static_cast<float>(energy[i]) / divisor) * kBandGain[i]);
-    }
-
-    // Baselines move much more slowly than the per-frame targets above --
-    // they represent "what has this sub-band typically been doing the last
-    // couple of seconds," which a peak is then measured against. Captured
-    // *before* this frame updates them, so the peak test compares against
-    // where the baseline already was, not where this frame's own energy just
-    // dragged it.
-    const std::array<float, kBandCount> previousBaseline = bandBaseline_;
-    for (size_t i = 0; i < kBandCount; ++i) {
-        bandBaseline_[i] = frameFollow(bandBaseline_[i], target[i], 0.035f, 0.02f, frameScale);
-    }
-
+    const size_t blockSamples = static_cast<size_t>(std::lround(kAnalysisBlockSeconds * rate));
+    const float blockSeconds = static_cast<float>(blockSamples) / rate;
+    const float referenceDecay = std::exp(-blockSeconds / kLevelReleaseSeconds);
     const std::array<int, 4> sensitivity{options_.lowSensitivity, options_.midSensitivity,
                                          options_.trebleSensitivity, options_.airSensitivity};
-    for (size_t i = 0; i < kBandCount; ++i) {
-        const float threshold = thresholdFromSensitivity(sensitivity[i / 2], i / 2);
-        bandPeak_[i] = detectPeak(target[i], previousBaseline[i], bandCooldown_[i],
-                                  kBandCooldownSeconds[i], threshold, kBandFloor[i]);
+    std::array<float, 4> thresholds{};
+    for (size_t index = 0; index < thresholds.size(); ++index) {
+        thresholds[index] = thresholdFromSensitivity(sensitivity[index], index);
     }
 
-    float sum = 0.0f;
-    for (float value : target) sum += value;
-    overallLevel_ = sum / static_cast<float>(kBandCount);
+    for (size_t index = 0; index < sampleCount; ++index) {
+        const float left = finiteSample(left_[index]);
+        const float right = finiteSample(right_[index]);
+        blockEnergy_ += static_cast<double>(left) * left + static_cast<double>(right) * right;
+        for (auto& band : bands_) {
+            if (!band.enabled) continue;
+            const float filteredLeft = band.upper.process(band.lower.process(left, 0), 0);
+            const float filteredRight = band.upper.process(band.lower.process(right, 1), 1);
+            band.energy += static_cast<double>(filteredLeft) * filteredLeft +
+                           static_cast<double>(filteredRight) * filteredRight;
+        }
+
+        if (++blockFill_ < blockSamples) continue;
+        blockFill_ = 0;
+        const double divisor = 2.0 * static_cast<double>(blockSamples);
+        overallLevel_ = static_cast<float>(std::sqrt(blockEnergy_ / divisor));
+        blockEnergy_ = 0.0;
+        const float age = static_cast<float>(sampleCount - 1 - index) / rate;
+        std::array<float, kBandCount> rms{};
+        for (size_t bandIndex = 0; bandIndex < bands_.size(); ++bandIndex) {
+            auto& band = bands_[bandIndex];
+            rms[bandIndex] = static_cast<float>(std::sqrt(band.energy / divisor));
+            band.energy = 0.0;
+        }
+        for (size_t bandIndex = 0; bandIndex < bands_.size(); ++bandIndex) {
+            auto& band = bands_[bandIndex];
+            const size_t group = bandIndex / 2;
+            const size_t layerIndex = kBandLayers[group];
+            const float level = clampUnit(rms[bandIndex] * kBandGain[bandIndex]);
+            const float rise = (level - band.reference) / (band.reference + 0.05f);
+            band.reference = std::max(level, band.reference * referenceDecay);
+            band.cooldown = std::max(0.0f, band.cooldown - blockSeconds);
+            // Suppress stars caused only by leakage from a stronger adjacent band.
+            const bool skyLeakage = layerIndex == kSkyLayer &&
+                (rms[bandIndex] < rms[bandIndex - 1] * 0.65f ||
+                 (bandIndex + 1 < rms.size() && rms[bandIndex] < rms[bandIndex + 1] * 0.65f));
+            if (skyLeakage || band.cooldown > 0.0f || level <= kBandFloor[bandIndex] ||
+                rise <= thresholds[group]) {
+                continue;
+            }
+            band.cooldown = kBandCooldownSeconds[bandIndex];
+            spawnInstance(layers_[layerIndex], kBandObjects[bandIndex], sizeFromMagnitude(level), age);
+            layerHits[layerIndex] = true;
+        }
+    }
 }
 
 float StarGuitarEngine::nextRandom() noexcept {
@@ -408,7 +350,7 @@ float StarGuitarEngine::nextRandom() noexcept {
 }
 
 void StarGuitarEngine::spawnInstance(Layer& layer, StarGuitarObjectType type,
-                                     float sizeScale) noexcept {
+                                     float sizeScale, float age) noexcept {
     // Search for a free slot starting at the round-robin cursor. If every
     // slot is still occupied by an object that hasn't scrolled off screen
     // yet, drop this spawn instead of overwriting (and visually truncating)
@@ -421,29 +363,21 @@ void StarGuitarEngine::spawnInstance(Layer& layer, StarGuitarObjectType type,
         ++spawnSerial_;
         instance.active = true;
         instance.type = type;
-        instance.traveled = 0.0f;
-        instance.age = 0.0f;
+        instance.traveled = layer.speed * age;
+        instance.age = age;
         instance.sizeScale = sizeScale;
         instance.seed = hashCombine(spawnSerial_, spawnSerial_ * 2246822519u);
         return;
     }
 }
 
-StarGuitarEngine::Peak StarGuitarEngine::detectPeak(float level, float baseline, float& cooldown,
-                                                    float cooldownSeconds,
-                                                    float relativeThreshold,
-                                                    float floorLevel) noexcept {
-    if (level <= floorLevel || cooldown > 0.0f) return {};
-    const float relativeRise = (level - baseline) / (baseline + 0.05f);
-    if (relativeRise <= relativeThreshold) return {};
-    cooldown = cooldownSeconds + nextRandom() * (cooldownSeconds * 0.4f);
-    return {true, level};
-}
-
 void StarGuitarEngine::spawnAmbient(Layer& layer, StarGuitarObjectType type,
                                     float frameSeconds) noexcept {
     layer.idleTimer -= frameSeconds;
     if (layer.idleTimer > 0.0f) return;
+    if (type == StarGuitarObjectType::pole && nextRandom() < 0.5f) {
+        type = StarGuitarObjectType::tree;
+    }
     spawnInstance(layer, type, kAmbientSizeScale);
     layer.idleTimer = layer.baseIntervalSeconds + nextRandom() * layer.jitterSeconds;
 }
