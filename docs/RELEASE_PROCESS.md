@@ -5,7 +5,7 @@
 | Branch | Purpose |
 | --- | --- |
 | `main` | The only long-lived branch. Protected: changes land only through a squash-merged PR. Every release is tagged `vX.Y.Z` (annotated) on a `main` commit. |
-| `<type>/<slug>` | One branch per unit of work, cut from an up-to-date `origin/main`. `<type>` is one of `feat`, `fix`, `docs`, `chore` (also for refactoring, performance, tests and build work), `ci`; `<slug>` is 2–4 kebab-case words. Short-lived; deleted (local + `origin`) once merged. |
+| `<type>/<slug>` | One branch per unit of work, cut from an up-to-date `origin/main`. Follow the [project standard](https://github.com/yimsemin/ysm-skills/blob/main/baseline/project-standard.md#git-예외와-프로젝트별-설정) for internal branch names. Delete the local and remote branches after merging. |
 
 ## Parallel work
 
@@ -29,8 +29,6 @@ Several branches can be in flight at once. Keep them independent:
 
 ## Merging a finished branch
 
-Stage, commit, push, open a PR and merge only within the scope the user approved.
-
 1. `git fetch origin`; on the branch, `git rebase origin/main`.
 2. Resolve conflicts. A `CHANGELOG.md` `## [Unreleased]` conflict is expected when
    several branches added notes — keep every side's bullets.
@@ -45,10 +43,10 @@ Stage, commit, push, open a PR and merge only within the scope the user approved
   once `cmake --build`, `ctest` and `VizRack.exe --smoke-test` all pass. Do not
   batch unrelated work into one commit, and never commit `out/` or other build
   artifacts.
-- Write commit and PR titles in English and in the imperative mood. Follow the
-  [project standard](https://github.com/yimsemin/ysm-skills/blob/main/baseline/project-standard.md#git-예외와-프로젝트별-설정)
-  and the format, types and length enforced by `.githooks/commit-msg`. Use the
-  [PR template](../.github/pull_request_template.md) for the description.
+- Prefer English and the imperative mood for commit and PR titles. Follow the
+  title format, types and length enforced by `.githooks/commit-msg` and the
+  GitHub contribution workflow. Use the [PR template](../.github/pull_request_template.md)
+  for the description.
 - The changelog is **not** derived from commit subjects. Any commit that changes
   what a user sees also edits `## [Unreleased]` in `CHANGELOG.md` in the same
   commit; internal commits (`refactor` / `docs` / `test` / `build` / `chore`)
