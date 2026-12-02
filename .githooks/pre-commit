@@ -16,13 +16,18 @@ if [ "$(git config --get ysm.requireNoreply)" = "true" ]; then
   esac
 fi
 
-# 작성자·커미터가 AI 계정이면 막는다. 사람 이름과 겹치지 않게 이름 전체나 AI 서비스의 noreply 주소가 같을 때만 해당한다.
+# 이름이 같은 사람도 있으므로 AI 계정 이메일만 차단하고 표시 이름은 경고한다.
+ai_bots='claude(-code)?|chatgpt|codex|copilot(-swe-agent)?|cursor(agent|-agent)?|gemini(-code-assist)?'
+ai_email="noreply@(anthropic|openai)\.com|([0-9]+\+)?(($ai_bots)\[bot\]|codex|copilot|cursoragent)@users\.noreply\.github\.com"
 for who in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
   ident="$(git var "$who" 2>/dev/null)" || continue
-  if printf '%s' "$ident" | grep -qiE '^(claude|claude code|codex|copilot|chatgpt|cursor agent) <|<noreply@(anthropic|openai)\.com>'; then
-    echo "작성자 또는 커미터가 AI 계정이다: ${ident%>*}>" >&2
+  if printf '%s' "$ident" | grep -qiE "<($ai_email)>"; then
+    echo "작성자 또는 커미터 이메일이 AI 계정 주소입니다." >&2
     echo "본인 이름과 이메일로 바꾼다: git config --local user.name <이름>, git config --local user.email <이메일>" >&2
     exit 1
+  fi
+  if printf '%s' "$ident" | grep -qiE '^(claude|claude code|codex|copilot|chatgpt|cursor agent) <'; then
+    echo "작성자 또는 커미터의 표시 이름이 AI 도구 이름과 같습니다. 사용하는 이름이 맞는지 확인하세요." >&2
   fi
 done
 
@@ -33,7 +38,7 @@ case "$branch" in
   main|master|develop)
     if git rev-parse --verify -q HEAD >/dev/null 2>&1; then
       root="$(git rev-parse --show-toplevel)"
-      if [ "$branch" = "develop" ] || ! grep -qs '^<!-- ysm:direct-main -->' "$root/AGENTS.md"; then
+      if [ "$branch" != "main" ] || ! grep -qs '^<!-- ysm:direct-main -->' "$root/AGENTS.md"; then
         echo "보호 브랜치 '$branch'에는 직접 커밋할 수 없다." >&2
         echo "작업 브랜치를 만든다: git switch -c <feat|fix|docs|chore|ci>/<kebab-case>" >&2
         exit 1
