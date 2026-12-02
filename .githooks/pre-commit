@@ -33,7 +33,7 @@ case "$branch" in
   main|master|develop)
     if git rev-parse --verify -q HEAD >/dev/null 2>&1; then
       root="$(git rev-parse --show-toplevel)"
-      if [ "$branch" = "develop" ] || ! grep -qs '^<!-- ysm:direct-main -->' "$root/AGENTS.md"; then
+      if [ "$branch" != "main" ] || ! grep -qs '^<!-- ysm:direct-main -->' "$root/AGENTS.md"; then
         echo "보호 브랜치 '$branch'에는 직접 커밋할 수 없다." >&2
         echo "작업 브랜치를 만든다: git switch -c <feat|fix|docs|chore|ci>/<kebab-case>" >&2
         exit 1
