@@ -29,6 +29,8 @@ Several branches can be in flight at once. Keep them independent:
 
 ## Merging a finished branch
 
+Stage, commit, push, open a PR and merge only within the scope the user approved.
+
 1. `git fetch origin`; on the branch, `git rebase origin/main`.
 2. Resolve conflicts. A `CHANGELOG.md` `## [Unreleased]` conflict is expected when
    several branches added notes — keep every side's bullets.
@@ -43,8 +45,10 @@ Several branches can be in flight at once. Keep them independent:
   once `cmake --build`, `ctest` and `VizRack.exe --smoke-test` all pass. Do not
   batch unrelated work into one commit, and never commit `out/` or other build
   artifacts.
-- Subject: imperative mood. Format, types, length and language follow the Git
-  rules in [`AGENTS.md`](../AGENTS.md) and are checked by `.githooks/commit-msg`.
+- Write commit and PR titles in English and in the imperative mood. Follow the
+  [project standard](https://github.com/yimsemin/ysm-skills/blob/main/baseline/project-standard.md#git-예외와-프로젝트별-설정)
+  and the format, types and length enforced by `.githooks/commit-msg`. Use the
+  [PR template](../.github/pull_request_template.md) for the description.
 - The changelog is **not** derived from commit subjects. Any commit that changes
   what a user sees also edits `## [Unreleased]` in `CHANGELOG.md` in the same
   commit; internal commits (`refactor` / `docs` / `test` / `build` / `chore`)
