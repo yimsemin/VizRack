@@ -34,6 +34,7 @@ private:
     void drawBandDetails(HDC dc, const builtin::CumulativeSpectrumEngine::Plot& plot,
                          float width, float height) const;
     void showOptionsMenu(POINT point);
+    void importFrequencyResponse(bool withTarget);
     void selectReference(Reference reference);
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT proc(UINT message, WPARAM wParam, LPARAM lParam);
@@ -42,6 +43,9 @@ private:
     HWND hwnd_{};
     bool showOverlay_{true};
     std::optional<POINT> hoverPoint_;
+    std::optional<ULONGLONG> lastBatchAt_;
+    std::wstring responseName_;
+    std::wstring targetName_;
     Reference reference_{Reference::popularMusic};
     builtin::CumulativeSpectrumEngine engine_;
     builtin::DrawList drawList_;

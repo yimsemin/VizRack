@@ -64,7 +64,7 @@ Choose `More info > Run anyway` only when you trust where the file came from.
 | Drag / mouse wheel (Classic Cascade) | Rotate the surface / change perspective |
 | Left-click (Rhythm Ripple) | Drop a ripple at the cursor |
 | Right-click > Sync delay (Rhythm Ripple) | Delay music-triggered ripples by 0–300 ms in 50 ms steps |
-| Right-click (Cumulative Spectrum) | Pause, resume, or reset the analysis and choose a reference or frequency-region guide |
+| Right-click (Cumulative Spectrum) | Pause, resume, or reset the analysis, toggle the live spectrum, choose a reference or frequency-region guide, or [compare headphone FR](docs/BUILTIN_VISUALIZER_CORE.md#headphone-frequency-response-comparison) |
 | `F10` or tap `Alt` | Open the menu while the border is hidden |
 
 The `View` menu changes always-on-top, hidden border, overlay text visibility,
@@ -160,6 +160,7 @@ The platform boundary and change rules for the built-in visualizers are in
 [`docs/BUILTIN_VISUALIZER_CORE.md`](docs/BUILTIN_VISUALIZER_CORE.md); the overall
 structure, including how localization works, is in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+See the [roadmap](docs/ROADMAP.md) for feature status and remaining work.
 
 </details>
 
