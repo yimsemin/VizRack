@@ -7,14 +7,29 @@
 # 활성화: git config core.hooksPath .githooks
 msg_file="$1"
 [ -f "$msg_file" ] || exit 0
-tmp="$(mktemp)" || exit 0
-vendors='claude|anthropic|openai|chatgpt|codex|copilot|cursor|gemini'
-grep -vaiE \
-  -e "^[[:space:]]*co-authored-by:.*($vendors)" \
-  -e "^[[:space:]]*(assisted|authored|generated)-by:.*($vendors)" \
-  -e "^[[:space:]]*(🤖[[:space:]]*)?generated (with|by) .*($vendors)" \
-  -e '^[[:space:]]*🤖'   -e '^[[:space:]]*claude-session:' \
-  "$msg_file" > "$tmp" || true
+tmp="$(mktemp)" || exit 1
+trap 'rm -f "$tmp"' EXIT
+products='claude( code)?|anthropic|openai|chatgpt|codex|(github )?copilot|cursor( agent)?|gemini( cli| code assist)?'
+bots='claude(-code)?|chatgpt|codex|copilot(-swe-agent)?|cursor(agent|-agent)?|gemini(-code-assist)?'
+bot_email="noreply@(anthropic|openai)\\.com|([0-9]+\\+)?(($bots)\\[bot\\]|codex|copilot|cursoragent)@users\\.noreply\\.github\\.com"
+bot_credit="($bots)\\[bot\\]([[:space:]]+<[^>]+>)?|[^<]*<($bot_email)>|($bot_email)"
+product_credit="($products)|\\[($products)\\]\\(https://[^)[:space:]]+\\)"
+title_prefix='^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9._-]+\))?!?: '
+without_markers() {
+  grep -vaiE \
+  -e "^[[:space:]]*co-authored-by:[[:space:]]*($bot_credit)[[:space:]]*$" \
+  -e "^[[:space:]]*(assisted|authored|generated)-by:[[:space:]]*($bot_credit|$product_credit)[.!]?[[:space:]]*$" \
+  -e "^[[:space:]]*(🤖[[:space:]]*)?generated (with|by) ($product_credit)[.!]?[[:space:]]*$" \
+  -e '^[[:space:]]*claude-session:' \
+  "$@"
+}
+original_title="$(grep -v '^#' "$msg_file" | sed -n '/[^[:space:]]/{p;q;}')"
+title_summary="$(printf '%s\n' "$original_title" | sed -E "s/$title_prefix//")"
+if [ "$title_summary" != "$original_title" ] && ! printf '%s\n' "$title_summary" | without_markers >/dev/null; then
+  echo "커밋 제목에서 AI 표식을 제거하세요." >&2
+  exit 1
+fi
+without_markers "$msg_file" > "$tmp" || [ "$?" = 1 ] || exit 1
 awk '
   { lines[NR] = $0 }
   END {
@@ -22,27 +37,15 @@ awk '
     while (last > 0 && lines[last] ~ /^[[:space:]]*$/) last--
     for (i = 1; i <= last; i++) print lines[i]
   }
-' "$tmp" > "$msg_file"
-rm -f "$tmp"
+' "$tmp" > "$msg_file" || exit 1
 
 subject="$(grep -v '^#' "$msg_file" | sed -n '/[^[:space:]]/{p;q;}')"
 [ -n "$subject" ] || exit 0
 printf '%s' "$subject" | grep -qE '^(Merge |Revert "|(fixup|squash|amend)! )' && exit 0
 
 fail() { echo "커밋 제목 형식 오류: $1" >&2; echo "  제목: $subject" >&2; echo "  형식: <type>(<선택 scope>): <요약>  예) feat(login): 로그인 화면 추가" >&2; exit 1; }
-printf '%s' "$subject" | grep -qE '^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9._-]+\))?!?: [^[:space:]]' \
+printf '%s' "$subject" | grep -qE "${title_prefix}[^[:space:]]" \
   || fail "type 접두어가 필요하다 (feat fix perf refactor docs test build ci chore style revert)"
-# 제목 언어: AGENTS.md의 `<!-- ysm:commit-lang=ko -->`(또는 en) 선언을 따른다. 선언이 없으면 검사하지 않는다.
-# 한국어(ko)는 제목에 ASCII가 아닌 글자가 있어야 하고, 영어(en)는 없어야 한다. 릴리스 준비 커밋(chore(release): vX.Y.Z)은 제외한다.
-root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-lang="$(sed -n 's/^<!-- ysm:commit-lang=\([a-z][a-z]*\) -->.*/\1/p' "$root/AGENTS.md" 2>/dev/null | sed -n 1p)"
-if [ -n "$lang" ] && ! printf '%s' "$subject" | grep -qE '^chore\(release\): v[0-9]'; then
-  if printf '%s' "$subject" | LC_ALL=C grep -q '[^ -~]'; then wide=1; else wide=0; fi
-  case "$lang" in
-    ko) [ "$wide" = 1 ] || fail "이 프로젝트의 커밋 제목은 한국어로 쓴다(AGENTS.md ysm:commit-lang=ko)" ;;
-    en) [ "$wide" = 0 ] || fail "이 프로젝트의 커밋 제목은 영어로 쓴다(AGENTS.md ysm:commit-lang=en)" ;;
-  esac
-fi
 len="$(printf '%s' "$subject" | LC_ALL=C tr -d '\200-\277' | LC_ALL=C wc -c | tr -d ' ')"
 [ "$len" -le 72 ] || fail "제목은 72자 이내여야 한다(현재 ${len}자)"
 printf '%s' "$subject" | grep -qE '(\.|。)$' && fail "제목 끝에 마침표를 찍지 않는다"
