@@ -1250,6 +1250,113 @@ void testCumulativeSpectrumLive() {
     CHECK(!engine.hasLiveData() && !engine.hasData());
 }
 
+void testFrequencyResponseImport() {
+    using vizrack::builtin::FrequencyResponseColumn;
+    using vizrack::builtin::frequencyResponseAt;
+    using vizrack::builtin::parseFrequencyResponse;
+    constexpr std::string_view rew =
+        "\xEF\xBB\xBF* Measurement data measured by REW\r\n"
+        "* Freq(Hz)\tSPL(dB)\tPhase(degrees)\r\n"
+        "20.000\t?\t0\r\n"
+        "100.000\t80.0\t-15.2\r\n"
+        "10000.000\t68.0\t0\r\n";
+    const auto measurement = parseFrequencyResponse(rew, FrequencyResponseColumn::measurement);
+    CHECK(measurement.size() == 2);
+    const auto interpolated = frequencyResponseAt(measurement, 1000.0);
+    CHECK(interpolated && std::abs(*interpolated - 74.0) < 1e-10);
+    CHECK(!frequencyResponseAt(measurement, 20.0));
+    CHECK(!frequencyResponseAt(measurement, 20000.0));
+
+    constexpr std::string_view autoEq =
+        "frequency,raw,error,smoothed,equalization,target\n"
+        "20,82,6,81,-6,76\n"
+        "20000,73,-3,72,3,76\n";
+    const auto deviation = parseFrequencyResponse(autoEq, FrequencyResponseColumn::deviation);
+    CHECK(frequencyResponseAt(deviation, 20.0) == 6.0);
+    CHECK(frequencyResponseAt(deviation, 20000.0) == -3.0);
+    const auto target = parseFrequencyResponse(autoEq, FrequencyResponseColumn::target);
+    CHECK(frequencyResponseAt(target, 20000.0) == 76.0);
+    const auto raw = parseFrequencyResponse(autoEq, FrequencyResponseColumn::measurement);
+    CHECK(frequencyResponseAt(raw, 20000.0) == 73.0);
+    const auto localCsv = parseFrequencyResponse(
+        "frequency;deviation_db\n20000;-3,5\n20;+2,25\n", FrequencyResponseColumn::deviation);
+    CHECK(frequencyResponseAt(localCsv, 20.0) == 2.25);
+    CHECK(frequencyResponseAt(localCsv, 20000.0) == -3.5);
+    CHECK(parseFrequencyResponse("frequency,raw\n20,80\n20000,70", FrequencyResponseColumn::deviation).empty());
+    CHECK(parseFrequencyResponse("GraphicEQ: 20 2; 1000 -3", FrequencyResponseColumn::deviation).empty());
+    CHECK(parseFrequencyResponse("20,4\n20,8", FrequencyResponseColumn::deviation).empty());
+    CHECK(parseFrequencyResponse("20,4\n100,NaN", FrequencyResponseColumn::deviation).empty());
+}
+
+void testCumulativeSpectrumFrequencyResponse() {
+    using vizrack::builtin::CumulativeSpectrumEngine;
+    using vizrack::builtin::FrequencyResponsePoint;
+    constexpr uint32_t rate = 48000;
+    constexpr size_t lowerBand = 15;
+    constexpr size_t upperBand = 25;
+    CumulativeSpectrumEngine engine;
+    vizrack::builtin::DrawList output;
+    std::array<float, 8192> tone{};
+    for (size_t i = 0; i < tone.size(); ++i) {
+        const double phase = 2.0 * std::numbers::pi * static_cast<double>(i) / rate;
+        tone[i] = static_cast<float>(0.25 * (std::sin(750.0 * phase) + std::sin(8000.0 * phase)));
+    }
+    engine.ingest(tone, tone, rate);
+    const auto before = engine.buildFrame(620.0f, 420.0f, output);
+    const std::array deviation{
+        FrequencyResponsePoint{30.0, 6.0}, FrequencyResponsePoint{1000.0, 6.0},
+        FrequencyResponsePoint{6000.0, -4.0}, FrequencyResponsePoint{10000.0, -4.0},
+    };
+    CHECK(engine.setFrequencyResponse(deviation));
+    const auto after = engine.buildFrame(620.0f, 420.0f, output);
+    CHECK(after.audioDb == before.audioDb);
+    CHECK(after.referenceDb == before.referenceDb);
+    CHECK(!after.predictedDb.front() && !after.predictedDb.back());
+    CHECK(after.predictedDb[lowerBand] && after.predictedDb[upperBand]);
+    CHECK(after.audioDb[lowerBand] && after.audioDb[upperBand]);
+    if (after.predictedDb[lowerBand] && after.predictedDb[upperBand] &&
+        after.audioDb[lowerBand] && after.audioDb[upperBand]) {
+        CHECK(std::abs(*after.predictedDb[lowerBand] - *after.predictedDb[upperBand] - 10.0) < 1e-4);
+        CHECK(*after.predictedDb[lowerBand] > *after.audioDb[lowerBand]);
+        CHECK(*after.predictedDb[upperBand] < *after.audioDb[upperBand]);
+    }
+    CHECK(std::any_of(output.commands().begin(), output.commands().end(), [](const auto& command) {
+        return command.primitive == vizrack::builtin::DrawPrimitive::line &&
+               command.primary.rgb == CumulativeSpectrumEngine::kPredictionColor.rgb;
+    }));
+
+    const std::array measurement{
+        FrequencyResponsePoint{30.0, 86.0}, FrequencyResponsePoint{1000.0, 86.0},
+        FrequencyResponsePoint{6000.0, 76.0}, FrequencyResponsePoint{10000.0, 76.0},
+    };
+    const std::array target{FrequencyResponsePoint{20.0, 80.0}, FrequencyResponsePoint{20000.0, 80.0}};
+    CHECK(engine.setFrequencyResponse(measurement, target));
+    const auto paired = engine.buildFrame(620.0f, 420.0f, output);
+    for (size_t band = 0; band < CumulativeSpectrumEngine::kBandCount; ++band) {
+        const auto expected = after.predictedDb[band];
+        const auto actual = paired.predictedDb[band];
+        CHECK(actual.has_value() == expected.has_value());
+        if (actual && expected) CHECK(std::abs(*actual - *expected) < 1e-10);
+    }
+    const std::array disjointTarget{FrequencyResponsePoint{11000.0, 80.0},
+                                     FrequencyResponsePoint{20000.0, 80.0}};
+    CHECK(!engine.setFrequencyResponse(measurement, disjointTarget));
+    CHECK(engine.buildFrame(620.0f, 420.0f, output).predictedDb == paired.predictedDb);
+
+    engine.setReference({});
+    const auto noReference = engine.buildFrame(620.0f, 420.0f, output);
+    CHECK(noReference.predictedDb[lowerBand] == 0.0);
+    CHECK(noReference.audioDb[lowerBand] && *noReference.audioDb[lowerBand] < 0.0);
+    CHECK(engine.setFrequencyResponse(target, target));
+    const auto flat = engine.buildFrame(620.0f, 420.0f, output);
+    CHECK(flat.predictedDb == flat.audioDb);
+    engine.reset();
+    CHECK(engine.hasFrequencyResponse());
+    CHECK(!engine.buildFrame(620.0f, 420.0f, output).predictedDb[lowerBand]);
+    engine.clearFrequencyResponse();
+    CHECK(!engine.hasFrequencyResponse());
+}
+
 void testCumulativeSpectrumReferences() {
     using vizrack::builtin::CumulativeSpectrumEngine;
     CumulativeSpectrumEngine engine;
@@ -1641,6 +1748,8 @@ int main() {
     testSpectrum3dCore();
     testCumulativeSpectrum();
     testCumulativeSpectrumLive();
+    testFrequencyResponseImport();
+    testCumulativeSpectrumFrequencyResponse();
     testCumulativeSpectrumReferences();
     testCumulativeSpectrumFrequencyRegions();
     testOscilloscopeCore();

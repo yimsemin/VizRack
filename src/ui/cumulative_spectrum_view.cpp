@@ -8,9 +8,13 @@
 
 #include <windowsx.h>
 #include <shellapi.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 
 #include <algorithm>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <span>
 
 namespace vizrack {
@@ -25,7 +29,11 @@ constexpr UINT kReferenceSourceBase = 966;
 constexpr UINT kGuideBase = 970;
 constexpr UINT kGuideSourceBase = 980;
 constexpr UINT kShowLiveCommand = 984;
+constexpr UINT kLoadDeviationCommand = 985;
+constexpr UINT kLoadMeasurementCommand = 986;
+constexpr UINT kClearResponseCommand = 987;
 constexpr ULONGLONG kInputTimeoutMs = 300;
+constexpr std::streamoff kMaxResponseBytes = 2 * 1024 * 1024;
 
 struct Source {
     Str name;
@@ -85,6 +93,38 @@ void appendSourceGroup(HMENU menu, Str name, std::span<const Source> sources,
     }
     AppendMenuW(menu, MF_STRING | (active == 0 ? MF_CHECKED : 0),
                 selectBase, menuName(sources.front().choice).c_str());
+}
+
+std::filesystem::path pickFrequencyResponse(HWND owner, Str prompt) {
+    Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(dialog.GetAddressOf())))) return {};
+    const auto title = trw(prompt);
+    const auto filter = trw(Str::CumulativeSpectrumFrFilter);
+    const COMDLG_FILTERSPEC filters[] = {{filter.c_str(), L"*.txt;*.csv;*.tsv"}};
+    dialog->SetTitle(title.c_str());
+    dialog->SetFileTypes(static_cast<UINT>(std::size(filters)), filters);
+    FILEOPENDIALOGOPTIONS options{};
+    dialog->GetOptions(&options);
+    dialog->SetOptions(options | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_DONTADDTORECENT);
+    if (FAILED(dialog->Show(owner))) return {};
+    Microsoft::WRL::ComPtr<IShellItem> item;
+    if (FAILED(dialog->GetResult(item.GetAddressOf()))) return {};
+    PWSTR raw = nullptr;
+    if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &raw))) return {};
+    const std::filesystem::path path(raw);
+    CoTaskMemFree(raw);
+    return path;
+}
+
+std::vector<builtin::FrequencyResponsePoint> readFrequencyResponse(
+    const std::filesystem::path& path, builtin::FrequencyResponseColumn column) {
+    std::ifstream input(path, std::ios::binary | std::ios::ate);
+    const std::streamoff size = input.tellg();
+    if (size <= 0 || size > kMaxResponseBytes) return {};
+    std::string text(static_cast<size_t>(size), '\0');
+    if (!input.seekg(0) || !input.read(text.data(), size)) return {};
+    return builtin::parseFrequencyResponse(text, column);
 }
 
 } // namespace
@@ -292,11 +332,23 @@ void CumulativeSpectrumView::drawReadout(
         graphics.DrawString(scaleLabel.c_str(), -1, &smallFont,
                             {width - 12.0f, 60.0f}, &right, &muted);
     }
+    float predictionX = 12.0f;
+    const float legendY = plot.top - lineHeight - 4.0f;
     if (engine_.showLive()) {
         const auto liveLabel = trw(Str::CumulativeSpectrumLive);
         const Gdiplus::SolidBrush live(Gdiplus::Color(0xFF000000u | Engine::kLiveColor.rgb));
-        graphics.DrawString(liveLabel.c_str(), -1, &smallFont,
-                            {12.0f, plot.top - lineHeight - 4.0f}, &live);
+        graphics.DrawString(liveLabel.c_str(), -1, &smallFont, {12.0f, legendY}, &live);
+        predictionX += overlayTextWidth(graphics, liveLabel, smallFont) + 12.0f;
+    }
+    if (engine_.hasFrequencyResponse()) {
+        const auto predictionLabel = targetName_.empty()
+            ? std::vformat(trw(Str::CumulativeSpectrumFrLegend), std::make_wformat_args(responseName_))
+            : std::vformat(trw(Str::CumulativeSpectrumFrLegendTarget),
+                           std::make_wformat_args(responseName_, targetName_));
+        const Gdiplus::SolidBrush prediction(Gdiplus::Color(0xFF000000u | Engine::kPredictionColor.rgb));
+        graphics.DrawString(predictionLabel.c_str(), -1, &smallFont,
+                            {predictionX, legendY, width - predictionX - 12.0f, lineHeight},
+                            &label, &prediction);
     }
 }
 
@@ -318,6 +370,7 @@ void CumulativeSpectrumView::drawBandDetails(
                                    std::make_wformat_args(low, high));
     const auto audio = plot.audioDb[band];
     const auto reference = plot.referenceDb[band];
+    const auto predicted = plot.predictedDb[band];
     const auto formatLevel = [](Str label, double value) {
         return std::vformat(trw(label), std::make_wformat_args(value));
     };
@@ -329,7 +382,8 @@ void CumulativeSpectrumView::drawBandDetails(
     Gdiplus::Font smallFont = overlaySmallFont();
     const float rowHeight = smallFont.GetHeight(&graphics) + 2.0f;
     const float audioY = title.GetHeight(&graphics) + 7.0f;
-    const float regionY = audioY + rowHeight * (audio && reference ? 3.0f : reference ? 2.0f : 1.0f);
+    const float predictionY = audioY + rowHeight * (audio && reference ? 3.0f : reference ? 2.0f : 1.0f);
+    const float regionY = predictionY + (predicted ? rowHeight : 0.0f);
     const float boxWidth = std::min(region ? 310.0f : 255.0f, width - 16.0f);
     const float boxHeight = regionY + (region ? rowHeight : 0.0f) + 5.0f;
     const float x = (cursorX + 12.0f + boxWidth <= width - 8.0f)
@@ -357,6 +411,13 @@ void CumulativeSpectrumView::drawBandDetails(
         const auto difference = formatLevel(Str::CumulativeSpectrumBandDifference, *audio - *reference);
         graphics.DrawString(difference.c_str(), -1, &smallFont,
                             {x + 9.0f, y + audioY + 2.0f * rowHeight}, &light);
+    }
+    if (predicted && audio) {
+        const double difference = *predicted - *audio;
+        const auto label = std::vformat(trw(Str::CumulativeSpectrumFrBand),
+                                       std::make_wformat_args(*predicted, difference));
+        const Gdiplus::SolidBrush prediction(Gdiplus::Color(0xFF000000u | Engine::kPredictionColor.rgb));
+        graphics.DrawString(label.c_str(), -1, &smallFont, {x + 9.0f, y + predictionY}, &prediction);
     }
     if (region) {
         const auto name = trw(kRegionNames[static_cast<size_t>(region->name)]);
@@ -410,6 +471,40 @@ void CumulativeSpectrumView::selectReference(Reference reference) {
     reference_ = reference;
 }
 
+void CumulativeSpectrumView::importFrequencyResponse(bool withTarget) {
+    using builtin::FrequencyResponseColumn;
+    const HWND owner = GetAncestor(hwnd_, GA_ROOT);
+    const auto responsePath = pickFrequencyResponse(
+        owner, withTarget ? Str::CumulativeSpectrumFrPickMeasurement : Str::CumulativeSpectrumFrPickDeviation);
+    if (!hwnd_ || responsePath.empty()) return;
+    const auto response = readFrequencyResponse(
+        responsePath, withTarget ? FrequencyResponseColumn::measurement : FrequencyResponseColumn::deviation);
+    const auto showError = [&](Str error) {
+        MessageBoxW(owner, trw(error).c_str(), trw(Str::CumulativeSpectrumFrMenu).c_str(), MB_OK);
+    };
+    if (response.empty()) {
+        showError(withTarget ? Str::CumulativeSpectrumFrInvalidCurve : Str::CumulativeSpectrumFrInvalidDeviation);
+        return;
+    }
+    std::filesystem::path targetPath;
+    std::vector<builtin::FrequencyResponsePoint> target;
+    if (withTarget) {
+        targetPath = pickFrequencyResponse(owner, Str::CumulativeSpectrumFrPickTarget);
+        if (!hwnd_ || targetPath.empty()) return;
+        target = readFrequencyResponse(targetPath, FrequencyResponseColumn::target);
+        if (target.empty()) {
+            showError(Str::CumulativeSpectrumFrInvalidCurve);
+            return;
+        }
+    }
+    if (!engine_.setFrequencyResponse(response, target)) {
+        showError(Str::CumulativeSpectrumFrRange);
+        return;
+    }
+    responseName_ = responsePath.stem().wstring();
+    targetName_ = targetPath.stem().wstring();
+}
+
 void CumulativeSpectrumView::showOptionsMenu(POINT point) {
     if (point.x == -1 && point.y == -1) {
         RECT rect{};
@@ -423,6 +518,14 @@ void CumulativeSpectrumView::showOptionsMenu(POINT point) {
     AppendMenuW(menu, MF_STRING, kResetCommand, trw(Str::CumulativeSpectrumReset).c_str());
     AppendMenuW(menu, MF_STRING | (engine_.showLive() ? MF_CHECKED : MF_UNCHECKED),
                 kShowLiveCommand, trw(Str::CumulativeSpectrumShowLive).c_str());
+    if (HMENU frMenu = CreatePopupMenu()) {
+        AppendMenuW(frMenu, MF_STRING, kLoadDeviationCommand, trw(Str::CumulativeSpectrumFrLoadDeviation).c_str());
+        AppendMenuW(frMenu, MF_STRING, kLoadMeasurementCommand, trw(Str::CumulativeSpectrumFrLoadMeasurement).c_str());
+        AppendMenuW(frMenu, MF_STRING | (engine_.hasFrequencyResponse() ? MF_ENABLED : MF_GRAYED),
+                    kClearResponseCommand, trw(Str::CumulativeSpectrumFrClear).c_str());
+        if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(frMenu),
+                         trw(Str::CumulativeSpectrumFrMenu).c_str())) DestroyMenu(frMenu);
+    }
     appendSourceGroup(menu, Str::CumulativeSpectrumReferenceMenu, kReferences,
                       kReferenceBase, kReferenceSourceBase, static_cast<UINT>(reference_));
     appendSourceGroup(menu, Str::CumulativeSpectrumGuideMenu, kGuides,
@@ -440,6 +543,12 @@ void CumulativeSpectrumView::showOptionsMenu(POINT point) {
         lastBatchAt_.reset();
     } else if (command == kShowLiveCommand) {
         engine_.setShowLive(!engine_.showLive());
+    } else if (command == kLoadDeviationCommand || command == kLoadMeasurementCommand) {
+        importFrequencyResponse(command == kLoadMeasurementCommand);
+    } else if (command == kClearResponseCommand) {
+        engine_.clearFrequencyResponse();
+        responseName_.clear();
+        targetName_.clear();
     } else if (command >= kReferenceBase && command < kReferenceBase + kReferences.size()) {
         selectReference(static_cast<Reference>(command - kReferenceBase));
     } else if (command > kReferenceSourceBase && command < kReferenceSourceBase + kReferences.size()) {
@@ -451,7 +560,7 @@ void CumulativeSpectrumView::showOptionsMenu(POINT point) {
         ShellExecuteW(hwnd_, L"open", kGuides[command - kGuideSourceBase].url,
                       nullptr, nullptr, SW_SHOWNORMAL);
     }
-    InvalidateRect(hwnd_, nullptr, FALSE);
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 LRESULT CALLBACK CumulativeSpectrumView::windowProc(HWND hwnd, UINT message, WPARAM wParam,

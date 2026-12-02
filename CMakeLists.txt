@@ -19,6 +19,8 @@ add_library(vizrack_builtin_core STATIC
     src/builtin/campfire_engine.h
     src/builtin/cumulative_spectrum_engine.cpp
     src/builtin/cumulative_spectrum_engine.h
+    src/builtin/frequency_response.cpp
+    src/builtin/frequency_response.h
     src/builtin/draw_list.cpp
     src/builtin/draw_list.h
     src/builtin/oscilloscope_engine.cpp

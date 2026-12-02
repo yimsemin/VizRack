@@ -1,6 +1,7 @@
 #pragma once
 
 #include "builtin/draw_list.h"
+#include "builtin/frequency_response.h"
 
 #include <array>
 #include <optional>
@@ -27,6 +28,7 @@ public:
     static constexpr std::array<int, 6> kFrequencyTicks{20, 100, 500, 2000, 8000, 20480};
     static constexpr std::array<int, 5> kLevelTicks{0, -10, -20, -30, -40};
     static constexpr Color kLiveColor = color(0xD8B4FE);
+    static constexpr Color kPredictionColor = color(0xFF94B3);
     using BandPowers = std::array<double, kBandCount>;
 
     struct SpectrumPair {
@@ -42,6 +44,7 @@ public:
         std::array<std::optional<double>, kBandCount> audioDb{};
         std::array<std::optional<double>, kBandCount> referenceDb{};
         std::array<std::optional<double>, kBandCount> liveDb{};
+        std::array<std::optional<double>, kBandCount> predictedDb{};
 
         std::optional<size_t> bandAt(float x, float y) const noexcept;
         float xForHz(int hz) const;
@@ -67,6 +70,10 @@ public:
     void setRegionGuide(SpectrumRegionGuide guide) noexcept { regionGuide_ = guide; }
     SpectrumRegionGuide regionGuide() const noexcept { return regionGuide_; }
     void setReference(const BandPowers& powers) noexcept { reference_ = powers; }
+    bool setFrequencyResponse(std::span<const FrequencyResponsePoint> response,
+                              std::span<const FrequencyResponsePoint> target = {}) noexcept;
+    void clearFrequencyResponse() noexcept { responseGains_.reset(); }
+    bool hasFrequencyResponse() const noexcept { return responseGains_.has_value(); }
     SpectrumPair displayPowers() const noexcept;
     Plot buildFrame(float width, float height, DrawList& output) const;
 
@@ -82,6 +89,7 @@ private:
     void addChannelSpectrum(std::span<const float> samples,
                             std::array<double, kBandCount>& powers);
     BandPowers alignToReference(BandPowers powers, const BandPowers& reference) const noexcept;
+    BandPowers predictSpectrum(const BandPowers& audio) const noexcept;
 
     uint32_t sampleRate_{};
     size_t filled_{};
@@ -97,6 +105,7 @@ private:
     BandPowers bandPowerSeconds_{};
     BandPowers bandSeconds_{};
     std::optional<BandPowers> latestPowers_;
+    std::optional<BandPowers> responseGains_;
     BandPowers reference_{popularMusicReference()};
     SpectrumRegionGuide regionGuide_{SpectrumRegionGuide::harley};
     std::array<bool, kBandCount> available_{};

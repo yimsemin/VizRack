@@ -277,13 +277,53 @@ CumulativeSpectrumEngine::BandPowers CumulativeSpectrumEngine::alignToReference(
     return powers;
 }
 
+bool CumulativeSpectrumEngine::setFrequencyResponse(
+    std::span<const FrequencyResponsePoint> response,
+    std::span<const FrequencyResponsePoint> target) noexcept {
+    if (!validFrequencyResponse(response) || (!target.empty() && !validFrequencyResponse(target))) return false;
+    BandPowers gains{};
+    size_t coveredBands = 0;
+    for (size_t band = 0; band < kBandCount; ++band) {
+        const double centerHz = std::sqrt(bandEdgeHz(band) * bandEdgeHz(band + 1));
+        const auto responseDb = frequencyResponseAt(response, centerHz);
+        const auto targetDb = target.empty() ? std::optional{0.0} : frequencyResponseAt(target, centerHz);
+        if (!responseDb || !targetDb) continue;
+        gains[band] = std::pow(10.0, (*responseDb - *targetDb) / 10.0);
+        ++coveredBands;
+    }
+    if (coveredBands < 2) return false;
+    responseGains_ = gains;
+    return true;
+}
+
+CumulativeSpectrumEngine::BandPowers CumulativeSpectrumEngine::predictSpectrum(
+    const BandPowers& audio) const noexcept {
+    BandPowers predicted{};
+    if (!responseGains_) return predicted;
+    double originalTotal = 0.0;
+    double predictedTotal = 0.0;
+    size_t coveredBands = 0;
+    for (size_t band = 0; band < kBandCount; ++band) {
+        if ((*responseGains_)[band] <= 0.0 || bandSeconds_[band] < seconds_) continue;
+        predicted[band] = audio[band] * (*responseGains_)[band];
+        originalTotal += audio[band];
+        predictedTotal += predicted[band];
+        if (audio[band] > 0.0) ++coveredBands;
+    }
+    if (coveredBands < 2 || predictedTotal <= 0.0) return {};
+    // Match total power over shared bands so a uniform gain does not change the comparison.
+    const double levelMatch = originalTotal / predictedTotal;
+    for (auto& power : predicted) power *= levelMatch;
+    return predicted;
+}
+
 CumulativeSpectrumEngine::Plot CumulativeSpectrumEngine::buildFrame(
     float width, float height, DrawList& output) const {
     output.reset();
     output.addVerticalGradient(0, 0, width, height, color(0x101C2A), color(0x0A111B));
     const auto regions = frequencyRegions(regionGuide_);
     const float footer = regions.empty() ? 33.0f : 53.0f;
-    const float top = showLive_ ? 114.0f : 94.0f;
+    const float top = showLive_ || hasFrequencyResponse() ? 114.0f : 94.0f;
     Plot plot{width >= 240.0f && height >= 176.0f, 56.0f, top, width - 20.0f, height - footer};
     if (!plot.visible) return plot;
     const float chartWidth = plot.right - plot.left;
@@ -300,9 +340,11 @@ CumulativeSpectrumEngine::Plot CumulativeSpectrumEngine::buildFrame(
         output.addLine(plot.left, y, plot.right, y, color(0x314353), 1.0f);
     }
     const auto [audio, reference] = displayPowers();
+    const auto predicted = predictSpectrum(audio);
     const bool comparing = std::any_of(reference.begin(), reference.end(),
                                        [](double power) { return power > 0.0; });
-    const double peak = *std::max_element(audio.begin(), audio.end());
+    const double peak = std::max(*std::max_element(audio.begin(), audio.end()),
+                                 *std::max_element(predicted.begin(), predicted.end()));
     const double scale = comparing || peak <= 0.0 ? 1.0 : peak;
     const float bandWidth = chartWidth / static_cast<float>(kBandCount);
     const float gap = std::min(2.0f, bandWidth * 0.17f);
@@ -356,6 +398,7 @@ CumulativeSpectrumEngine::Plot CumulativeSpectrumEngine::buildFrame(
         if (livePeak > 0.0) drawCurve(live, comparing ? 1.0 : livePeak, kLiveColor, plot.liveDb);
     }
     drawCurve(reference, 1.0, color(0xFFC785), plot.referenceDb);
+    drawCurve(predicted, scale, kPredictionColor, plot.predictedDb);
     return plot;
 }
 
