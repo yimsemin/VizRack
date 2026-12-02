@@ -2,14 +2,9 @@
 
 ## Purpose and current scope
 
-The goal of this design is for the portable Windows EXE and a future browser
-build to share a single copy of the built-in visualizers' signal processing and
-scene code. The current work does not include a web page, WebAssembly bindings, a
-Canvas renderer or web deployment configuration. The boundary was fixed first so
-that the EXE actually consumes the shared core.
-
-Widening the shared surface into a general-purpose framework is not the goal.
-Only the following, which must behave identically in both products, is shared:
+The Windows EXE uses the portable built-in visualizer core. A future browser
+build can use the same signal processing and scene code. The core owns the
+following behavior.
 
 - Oscilloscope waveform and history computation.
 - Art-visualizer low/mid/high-band and stereo response computation.
@@ -38,7 +33,9 @@ Only the following, which must behave identically in both products, is shared:
 - Cumulative Spectrum: a stereo power spectrum averaged over active audio in
   roughly one-third-octave bands. Reference mode aligns total power over bands
   covered by both spectra. The silence gate, pause and reset preserve the
-  measurement boundaries.
+  measurement boundaries. The optional live line shows the latest completed
+  FFT window on the reference scale. With the reference hidden, the live line
+  and the cumulative comparison each use their strongest band as 0 dB.
 - The platform-neutral minimal drawing commands.
 
 WASAPI, Win32 windows and menus, GDI+, VST3 and file storage stay Windows-only. A
@@ -57,6 +54,7 @@ to the web adapter.
 | `src/builtin/star_guitar_engine.*` | Eight-sub-band peak detection, layer/object mapping, parallax scenery geometry | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/rhythm_ripple_engine.*` | Band onset detection, ripple geometry and animation | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/cumulative_spectrum_engine.*` | Silence gate, cumulative stereo band power, analyzed time, spectrum chart geometry | Win32/GDI+, WASAPI, VST3, I/O |
+| `src/builtin/frequency_response.*` | Numeric FR export parsing and interpolation | Filesystem, OS, UI |
 | `src/ui/gdi_draw_list_renderer.*` | Translate shared commands into GDI+ calls | Scene/DSP formulas |
 | `src/ui/gdi_back_buffer.*` | Win32 back buffer rebuilt only on resize | Scene/DSP formulas |
 | `src/ui/*_view.*` | Ring input, timers, menus, keyboard, text overlays | Scene duplication |
@@ -73,7 +71,7 @@ WASAPI capture thread
     │  StereoFrameRing (float32 L/R, non-blocking)
     ▼
 Win32 built-in view timer
-    │  copies up to the latest 4,096 frames straight into the engine input span
+    │  copies a bounded batch into reusable input buffers
     ▼
 Shared C++ engine
     │  analysis and state update → DrawList
@@ -84,9 +82,9 @@ GDI+ command translator
 Win32 child HWND
 ```
 
-Cumulative Spectrum drains the available contiguous audio to measure elapsed
-audio time independently of the UI refresh rate. It discards its partial FFT
-window at input gaps and keeps completed measurements.
+Cumulative Spectrum reads up to the ring's capacity per refresh to measure
+elapsed audio time independently of the UI refresh rate. It discards its
+partial FFT window at input gaps and keeps completed measurements.
 
 ### Cumulative Spectrum references
 
@@ -96,7 +94,7 @@ stays fixed and the bars are scaled to match the reference's power across bands
 covered by both spectra. Hover over a band to read its frequency range, captured
 level, reference level and difference. The chart shows 0 to −40 dB. The hover
 readout still reports levels below that range. With the reference hidden,
-0 dB represents the strongest captured band.
+0 dB represents the strongest band across the captured and FR-estimated spectra.
 
 - Default: [Elowsson & Friberg, AES 9762, §3.2](https://www.diva-portal.org/smash/get/diva2%3A1108529/FULLTEXT02#page=6).
   Integrate the fitted power density over the full VizRack bands inside the
@@ -105,8 +103,8 @@ readout still reports levels below that range. With the reference hidden,
   30 band powers measured by the same engine from the official 48 kHz mono
   PCM16 WAV. This is a loudspeaker test signal.
 
-The right-click menu groups references and frequency guides directly in the
-first level. Each source opens its preset and a link to the source.
+The right-click menu groups references and frequency guides under their own
+headings. Each preset submenu offers a selection command and a source link.
 
 The default uses [Robert Harley's ten frequency regions](https://www.crutchfield.com/learn/homeaudio/introguideexcerpt.html).
 The Stereophile guide uses J. Gordon Holt's broad divisions, with boundaries at
@@ -116,6 +114,29 @@ The Stereophile guide uses J. Gordon Holt's broad divisions, with boundaries at
 
 The selected guide labels the chart and hover readout independently of the
 measured bands and reference levels.
+
+### Headphone frequency response comparison
+
+Right-click Cumulative Spectrum and open **Headphone FR comparison**.
+
+- **Load measurement and target…** reads two response files. Select the raw
+  measurement first and a target intended for the same measurement rig second.
+  Files may use [Squiglink's REW text format](https://documentation.squig.link/squigglers/managing-a-database)
+  or [AutoEq's numerical CSV format](https://github.com/jaakkopasanen/AutoEq/blob/master/autoeq/csv.py).
+  For stereo measurements, use the source's averaged curve when available.
+- **Load target deviation…** reads the AutoEq result CSV's `error` column
+  (measured response minus the target), or a two-column file containing Hz and
+  signed dB deviation. For example, use the header `frequency,deviation_db`
+  followed by rows such as `20,4` and `20000,-3`.
+
+The pink line uses the audio already accumulated. At each one-third-octave
+band center, the engine interpolates the response on a log-frequency axis and
+applies its deviation as a power gain of 10^(dB/10). It matches total power
+over the covered bands to compare spectral balance at a common scale. The pink
+line stops outside the imported frequency range. Hide the reference spectrum
+to compare bands beyond its range. The hover readout shows the estimated level and its
+change from the captured spectrum. The estimate uses one curve for the stereo
+average and does not send equalization to the audio device.
 
 In a future web build the middle `shared C++ engine → DrawList` does not change.
 The front is replaced with user-permitted browser audio input and the back with

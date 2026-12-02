@@ -60,6 +60,7 @@ external/vst3sdk/
 sdk/
 
 # Packages, downloads, keys and local environment
+/local-reference/
 *.zip
 *.7z
 *.tmp
@@ -85,32 +86,5 @@ node_modules/
 __pycache__/
 dist/
 coverage/
-.cache/
-
-.env
-.env.*
-!.env.example
-*.pem
-*.key
 .claude/settings.local.json
 .claude/worktrees/
-
-.DS_Store
-*.log
-node_modules/
-.venv/
-__pycache__/
-dist/
-coverage/
-.cache/
-
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-.claude/settings.local.json
-.claude/worktrees/
-
-.DS_Store
-*.log
