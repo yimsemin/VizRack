@@ -60,6 +60,7 @@ external/vst3sdk/
 sdk/
 
 # Packages, downloads, keys and local environment
+/local-reference/
 *.zip
 *.7z
 *.tmp

@@ -134,6 +134,9 @@ No UI, DSP or serialization framework for what the standard library and Win32
 already cover. Settings are hand-written JSON in `core/settings.cpp`. Optimize only
 against a measurement.
 
+Local audio reference materials live in the Git-ignored `local-reference/`
+folder at the project root. Keep the files and their names out of Git.
+
 ## Branching, commits, releases
 
 `main` is the only long-lived branch. Commit once `cmake --build`, `ctest` and
