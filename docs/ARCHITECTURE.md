@@ -107,11 +107,9 @@ one call (`MainWindow::showContextMenu`), since it is otherwise unreachable
 while borderless.
 
 A `PluginKind::builtIn` catalog entry is a single item directly under
-`Plug-in`: clicking the name activates it immediately (`kCommandPluginSelectBase`).
-There is nothing to configure before use, so a submenu-then-"Use" step would
-just add friction. `PluginKind::vst3` keeps its submenu (`Use (auto-detect)` /
-pick file / pick folder / install page) because those actions are meaningful
-before a module is even found.
+`Plug-in`. Clicking the name activates it immediately (`kCommandPluginSelectBase`).
+Each `PluginKind::vst3` entry has a submenu with `Auto-detect and use`, file and
+folder pickers, and a link to the install page.
 
 Built-in overlay text uses the GDI+ fonts `overlayTitleFont()` and
 `overlaySmallFont()` from `src/ui/overlay_font.h`. They use the Windows system
@@ -119,9 +117,9 @@ font Segoe UI at 18 and 16 logical pixels, respectively, and scale with the
 window DPI. The oscilloscope uses the same helpers. Footer captions wrap when
 space is tight, and cumulative spectrum labels use the scaled chart coordinates.
 Pass stylized titles through `overlayCaps()`. `Settings::showOverlayText`
-(View ▸ Show overlay text) toggles all of it off at once; each view keeps a
-`showOverlay_` flag and skips its `drawOverlay` call when it is false, so a
-plugin's own drawing (waveform, particles, spectrum surface, …) still renders.
+(View ▸ Show overlay text) controls each view's `drawOverlay` call, which draws
+captions such as the title and control hint. Chart labels and readouts drawn
+with the visualization stay visible.
 
 Every setting of a built-in visualizer (scene, palette, style, sensitivity, view angle, …)
 is reachable through its right-click menu, so `Str::HintRightClickOptions` is the single

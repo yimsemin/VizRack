@@ -56,7 +56,7 @@ component context: `docs/ARCHITECTURE.md`.
 
 ## Localization
 
-English (default) and Korean. Every user-facing string in `src/ui/`, `src/app.cpp`
+English and Korean. Every user-facing string in `src/ui/`, `src/app.cpp`
 and `src/main.cpp` resolves through `core/i18n` — add a
 `VIZRACK_STR(Id, "English", "한국어")` row to `src/core/i18n_strings.inc` and use
 `trw(Str::Id)` / `tr`. Never write a raw user-facing `L"..."` in a menu, dialog,
@@ -94,8 +94,8 @@ Korean at word boundaries and use Windows system fonts and local assets.
 
 ## UI conventions for a new built-in visualizer
 
-When adding a new built-in visualizer, follow the pattern the existing seven
-share (`docs/ARCHITECTURE.md` ▸ UI conventions for the details):
+When adding a new built-in visualizer, follow the
+[UI conventions](docs/ARCHITECTURE.md#ui-conventions).
 
 - **Menu**: add one `PluginKind::builtIn` catalog entry. It appears as a single
   clickable item directly under Plug-in — no submenu, no confirmation step, since

@@ -1230,7 +1230,9 @@ void testCumulativeSpectrumLive() {
     CHECK(live.liveDb[oldBand] && *live.liveDb[oldBand] < -40.0);
     engine.setShowLive(false);
     const auto hidden = engine.buildFrame(620.0f, 420.0f, output);
-    CHECK(!hidden.liveDb[newBand]);
+    CHECK(std::none_of(hidden.liveDb.begin(), hidden.liveDb.end(), [](const auto& level) {
+        return level.has_value();
+    }));
     CHECK(hidden.audioDb == live.audioDb);
     CHECK(hidden.referenceDb == live.referenceDb);
     engine.setShowLive(true);
@@ -1282,6 +1284,8 @@ void testFrequencyResponseImport() {
         "frequency;deviation_db\n20000;-3,5\n20;+2,25\n", FrequencyResponseColumn::deviation);
     CHECK(frequencyResponseAt(localCsv, 20.0) == 2.25);
     CHECK(frequencyResponseAt(localCsv, 20000.0) == -3.5);
+    CHECK(parseFrequencyResponse("frequency,raw,error\n20,82,6\n20000,73\n",
+                                 FrequencyResponseColumn::deviation).empty());
     CHECK(parseFrequencyResponse("frequency,raw\n20,80\n20000,70", FrequencyResponseColumn::deviation).empty());
     CHECK(parseFrequencyResponse("GraphicEQ: 20 2; 1000 -3", FrequencyResponseColumn::deviation).empty());
     CHECK(parseFrequencyResponse("20,4\n20,8", FrequencyResponseColumn::deviation).empty());

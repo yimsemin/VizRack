@@ -2,14 +2,9 @@
 
 ## Purpose and current scope
 
-The goal of this design is for the portable Windows EXE and a future browser
-build to share a single copy of the built-in visualizers' signal processing and
-scene code. The current work does not include a web page, WebAssembly bindings, a
-Canvas renderer or web deployment configuration. The boundary was fixed first so
-that the EXE actually consumes the shared core.
-
-Widening the shared surface into a general-purpose framework is not the goal.
-Only the following, which must behave identically in both products, is shared:
+The Windows EXE uses the portable built-in visualizer core. A future browser
+build can use the same signal processing and scene code. The core owns the
+following behavior.
 
 - Oscilloscope waveform and history computation.
 - Art-visualizer low/mid/high-band and stereo response computation.
@@ -76,7 +71,7 @@ WASAPI capture thread
     │  StereoFrameRing (float32 L/R, non-blocking)
     ▼
 Win32 built-in view timer
-    │  copies up to the latest 4,096 frames straight into the engine input span
+    │  copies a bounded batch into reusable input buffers
     ▼
 Shared C++ engine
     │  analysis and state update → DrawList
@@ -87,9 +82,9 @@ GDI+ command translator
 Win32 child HWND
 ```
 
-Cumulative Spectrum drains the available contiguous audio to measure elapsed
-audio time independently of the UI refresh rate. It discards its partial FFT
-window at input gaps and keeps completed measurements.
+Cumulative Spectrum reads up to the ring's capacity per refresh to measure
+elapsed audio time independently of the UI refresh rate. It discards its
+partial FFT window at input gaps and keeps completed measurements.
 
 ### Cumulative Spectrum references
 
@@ -108,8 +103,8 @@ readout still reports levels below that range. With the reference hidden,
   30 band powers measured by the same engine from the official 48 kHz mono
   PCM16 WAV. This is a loudspeaker test signal.
 
-The right-click menu groups references and frequency guides directly in the
-first level. Each source opens its preset and a link to the source.
+The right-click menu groups references and frequency guides under their own
+headings. Each preset submenu offers a selection command and a source link.
 
 The default uses [Robert Harley's ten frequency regions](https://www.crutchfield.com/learn/homeaudio/introguideexcerpt.html).
 The Stereophile guide uses J. Gordon Holt's broad divisions, with boundaries at

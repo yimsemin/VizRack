@@ -16,8 +16,8 @@ std::string_view trim(std::string_view text) {
     return text.substr(first, text.find_last_not_of(whitespace) - first + 1);
 }
 
-std::vector<std::string_view> split(std::string_view line, char separator) {
-    std::vector<std::string_view> cells;
+void split(std::string_view line, char separator, std::vector<std::string_view>& cells) {
+    cells.clear();
     while (!line.empty()) {
         const auto end = line.find(separator);
         auto cell = trim(line.substr(0, end));
@@ -29,7 +29,6 @@ std::vector<std::string_view> split(std::string_view line, char separator) {
         line.remove_prefix(end + 1);
         if (separator == ' ') line = trim(line);
     }
-    return cells;
 }
 
 std::optional<double> number(std::string_view text, bool decimalComma) {
@@ -106,6 +105,7 @@ std::vector<FrequencyResponsePoint> parseFrequencyResponse(std::string_view text
                                                           FrequencyResponseColumn column) {
     if (text.starts_with("\xEF\xBB\xBF")) text.remove_prefix(3);
     std::vector<FrequencyResponsePoint> points;
+    std::vector<std::string_view> cells;
     char separator = '\0';
     size_t frequencyIndex = 0;
     size_t responseIndex = 1;
@@ -119,7 +119,7 @@ std::vector<FrequencyResponsePoint> parseFrequencyResponse(std::string_view text
             separator = line.find('\t') != line.npos ? '\t' : line.find(';') != line.npos ? ';' :
                         line.find(',') != line.npos ? ',' : ' ';
         }
-        const auto cells = split(line, separator);
+        split(line, separator, cells);
         const bool decimalComma = separator == ';' || separator == '\t';
         if (first && !number(cells.front(), decimalComma)) {
             std::vector<std::string> keys;

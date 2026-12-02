@@ -160,6 +160,7 @@ The platform boundary and change rules for the built-in visualizers are in
 [`docs/BUILTIN_VISUALIZER_CORE.md`](docs/BUILTIN_VISUALIZER_CORE.md); the overall
 structure, including how localization works, is in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+See the [roadmap](docs/ROADMAP.md) for feature status and remaining work.
 
 </details>
 
