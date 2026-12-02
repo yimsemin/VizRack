@@ -15,7 +15,7 @@ _A cumulative spectrum for listening sessions, cleaner music response in Star Gu
 
 ### Added
 
-- **Cumulative Spectrum.** Average the frequency balance as music plays and compare it with a fixed reference. Hover over a band for its range and dB values. The right-click menu links to each reference and includes Robert Harley's ten frequency regions and Stereophile's bass, midrange, and treble guide.
+- **Cumulative Spectrum.** Average the frequency balance as music plays and compare it with a fixed reference. Hover over a band for its range and dB values. The purple live spectrum can be toggled in the right-click menu. Blue dividers mark the regions in Robert Harley's ten-band guide and Stereophile's bass, midrange, and treble guide. The menu also links to the reference sources.
 
 ### Fixed
 

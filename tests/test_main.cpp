@@ -1204,6 +1204,52 @@ void testCumulativeSpectrum() {
     CHECK(engine.hasData());
 }
 
+void testCumulativeSpectrumLive() {
+    using vizrack::builtin::CumulativeSpectrumEngine;
+    constexpr uint32_t rate = 48000;
+    constexpr size_t window = 8192;
+    constexpr size_t oldBand = 15;
+    constexpr size_t newBand = 25;
+    CumulativeSpectrumEngine engine;
+    vizrack::builtin::DrawList output;
+    std::array<float, window> oldTone{}, newTone{}, silence{};
+    for (size_t i = 0; i < window; ++i) {
+        const double phase = 2.0 * std::numbers::pi * static_cast<double>(i) / rate;
+        oldTone[i] = static_cast<float>(0.5 * std::sin(750.0 * phase));
+        newTone[i] = static_cast<float>(0.5 * std::sin(8000.0 * phase));
+    }
+    for (int i = 0; i < 9; ++i) engine.ingest(oldTone, oldTone, rate, true);
+    engine.ingest(newTone, newTone, rate, true);
+    const auto mean = engine.meanBandPowers();
+    CHECK(std::abs(mean[oldBand] - 0.1125) < 1e-5);
+    CHECK(std::abs(mean[newBand] - 0.0125) < 1e-5);
+
+    const auto live = engine.buildFrame(620.0f, 420.0f, output);
+    CHECK(live.liveDb[newBand] && *live.liveDb[newBand] > -0.1);
+    CHECK(live.audioDb[newBand] && std::abs(*live.audioDb[newBand] + 10.0) < 1e-2);
+    CHECK(live.liveDb[oldBand] && *live.liveDb[oldBand] < -40.0);
+    engine.setShowLive(false);
+    const auto hidden = engine.buildFrame(620.0f, 420.0f, output);
+    CHECK(!hidden.liveDb[newBand]);
+    CHECK(hidden.audioDb == live.audioDb);
+    CHECK(hidden.referenceDb == live.referenceDb);
+    engine.setShowLive(true);
+    engine.setReference({});
+    const auto relative = engine.buildFrame(620.0f, 420.0f, output);
+    CHECK(relative.liveDb[newBand] == 0.0);
+    CHECK(relative.audioDb[oldBand] == 0.0);
+    const double seconds = engine.seconds();
+    engine.ingest(silence, silence, rate);
+    CHECK(!engine.hasLiveData());
+    engine.ingest(newTone, newTone, rate);
+    CHECK(engine.hasLiveData());
+    engine.setPaused(true);
+    CHECK(!engine.hasLiveData());
+    CHECK(engine.seconds() > seconds);
+    engine.reset();
+    CHECK(!engine.hasLiveData() && !engine.hasData());
+}
+
 void testCumulativeSpectrumReferences() {
     using vizrack::builtin::CumulativeSpectrumEngine;
     CumulativeSpectrumEngine engine;
@@ -1594,6 +1640,7 @@ int main() {
     testRhythmRippleCloseHits();
     testSpectrum3dCore();
     testCumulativeSpectrum();
+    testCumulativeSpectrumLive();
     testCumulativeSpectrumReferences();
     testCumulativeSpectrumFrequencyRegions();
     testOscilloscopeCore();

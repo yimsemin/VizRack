@@ -42,6 +42,7 @@ private:
     HWND hwnd_{};
     bool showOverlay_{true};
     std::optional<POINT> hoverPoint_;
+    std::optional<ULONGLONG> lastBatchAt_;
     Reference reference_{Reference::popularMusic};
     builtin::CumulativeSpectrumEngine engine_;
     builtin::DrawList drawList_;

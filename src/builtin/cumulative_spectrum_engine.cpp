@@ -11,6 +11,7 @@ namespace {
 
 // -80 dBFS RMS across the two channels, measured over each half-window.
 constexpr double kSilencePower = 1e-8;
+constexpr Color kRegionBoundary = color(0x77BFFF, 185);
 
 constexpr std::array kStereophileRegions{
     SpectrumRegion{SpectrumRegionName::bass, 20, 160},
@@ -143,18 +144,19 @@ void CumulativeSpectrumEngine::prepare(uint32_t sampleRate) {
             if (overlap > 0.0) shares_.push_back({bin, band, overlap / binWidth});
         }
     }
-    clearWindow();
+    endInputSegment();
 }
 
-void CumulativeSpectrumEngine::clearWindow() noexcept {
+void CumulativeSpectrumEngine::endInputSegment() noexcept {
     filled_ = 0;
     overlapping_ = false;
     hopSquareSum_ = 0.0;
+    latestPowers_.reset();
 }
 
 void CumulativeSpectrumEngine::reset() noexcept {
     setPaused(false);
-    clearWindow();
+    endInputSegment();
     seconds_ = 0.0;
     bandPowerSeconds_.fill(0.0);
     bandSeconds_.fill(0.0);
@@ -163,14 +165,14 @@ void CumulativeSpectrumEngine::reset() noexcept {
 void CumulativeSpectrumEngine::setPaused(bool paused) noexcept {
     if (paused_ == paused) return;
     paused_ = paused;
-    clearWindow();
+    endInputSegment();
 }
 
 void CumulativeSpectrumEngine::ingest(std::span<const float> left, std::span<const float> right,
                                       uint32_t sampleRate, bool discontinuous) {
     if (paused_ || sampleRate < 8000 || sampleRate > 768000) return;
     if (sampleRate != sampleRate_) prepare(sampleRate);
-    if (discontinuous) clearWindow();
+    if (discontinuous) endInputSegment();
     const size_t count = std::min(left.size(), right.size());
     const size_t hop = window_.size() / 2;
     for (size_t i = 0; i < count; ++i) {
@@ -187,7 +189,7 @@ void CumulativeSpectrumEngine::ingest(std::span<const float> left, std::span<con
 void CumulativeSpectrumEngine::finishHop() {
     const size_t hop = window_.size() / 2;
     if (hopSquareSum_ < kSilencePower * static_cast<double>(2 * hop)) {
-        clearWindow();
+        endInputSegment();
         return;
     }
     hopSquareSum_ = 0.0;
@@ -195,6 +197,7 @@ void CumulativeSpectrumEngine::finishHop() {
     std::array<double, kBandCount> powers{};
     addChannelSpectrum(left_, powers);
     addChannelSpectrum(right_, powers);
+    latestPowers_ = powers;
     const double duration = static_cast<double>(overlapping_ ? hop : 2 * hop) / sampleRate_;
     seconds_ += duration;
     for (size_t band = 0; band < kBandCount && available_[band]; ++band) {
@@ -249,24 +252,29 @@ CumulativeSpectrumEngine::SpectrumPair CumulativeSpectrumEngine::displayPowers()
     SpectrumPair pair{meanBandPowers(), reference_};
     const double referenceTotal = std::accumulate(reference_.begin(), reference_.end(), 0.0);
     if (referenceTotal <= 0.0) return pair;
+    for (auto& power : pair.reference) power /= referenceTotal;
+    pair.audio = alignToReference(pair.audio, pair.reference);
+    return pair;
+}
 
+CumulativeSpectrumEngine::BandPowers CumulativeSpectrumEngine::alignToReference(
+    BandPowers powers, const BandPowers& reference) const noexcept {
     double audioTotal = 0.0;
     double coveredReferenceShare = 0.0;
     for (size_t band = 0; band < kBandCount; ++band) {
-        pair.reference[band] /= referenceTotal;
-        if (pair.reference[band] == 0.0 || bandSeconds_[band] < seconds_) {
-            pair.audio[band] = 0.0;
+        if (reference[band] == 0.0 || bandSeconds_[band] < seconds_) {
+            powers[band] = 0.0;
             continue;
         }
-        audioTotal += pair.audio[band];
-        coveredReferenceShare += pair.reference[band];
+        audioTotal += powers[band];
+        coveredReferenceShare += reference[band];
     }
     // Anchor audio to the fixed reference share over the bands measured
     // throughout the session, including when the input's bandwidth changes.
     if (audioTotal > 0.0) {
-        for (auto& power : pair.audio) power = power / audioTotal * coveredReferenceShare;
+        for (auto& power : powers) power = power / audioTotal * coveredReferenceShare;
     }
-    return pair;
+    return powers;
 }
 
 CumulativeSpectrumEngine::Plot CumulativeSpectrumEngine::buildFrame(
@@ -275,7 +283,8 @@ CumulativeSpectrumEngine::Plot CumulativeSpectrumEngine::buildFrame(
     output.addVerticalGradient(0, 0, width, height, color(0x101C2A), color(0x0A111B));
     const auto regions = frequencyRegions(regionGuide_);
     const float footer = regions.empty() ? 33.0f : 53.0f;
-    Plot plot{width >= 240.0f && height >= 176.0f, 56.0f, 94.0f, width - 20.0f, height - footer};
+    const float top = showLive_ ? 114.0f : 94.0f;
+    Plot plot{width >= 240.0f && height >= 176.0f, 56.0f, top, width - 20.0f, height - footer};
     if (!plot.visible) return plot;
     const float chartWidth = plot.right - plot.left;
     const float chartHeight = plot.bottom - plot.top;
@@ -316,31 +325,37 @@ CumulativeSpectrumEngine::Plot CumulativeSpectrumEngine::buildFrame(
         const float start = plot.xForHz(regions[i].lowHz);
         const float end = plot.xForHz(regions[i].highHz);
         output.addFillRectangle(start, plot.bottom + 26.0f, end - start, 22.0f,
-                                color(i % 2 == 0 ? 0x1F3545 : 0x172A37));
-        if (i > 0) output.addLine(start, plot.top, start, plot.bottom, color(0x8DACBE, 110), 1.0f);
+                                color(i % 2 == 0 ? 0x224465 : 0x162F49));
+        if (i > 0) output.addLine(start, plot.top, start, plot.bottom, kRegionBoundary, 1.0f);
     }
     if (!regions.empty()) {
         const float x = plot.xForHz(regions.back().highHz);
-        output.addLine(x, plot.top, x, plot.bottom, color(0x8DACBE, 110), 1.0f);
+        output.addLine(x, plot.top, x, plot.bottom, kRegionBoundary, 1.0f);
     }
-    bool hasPrevious = false;
-    Point previous{};
-    for (size_t band = 0; band < kBandCount; ++band) {
-        if (reference[band] == 0.0) {
-            hasPrevious = false;
-            continue;
+    const auto drawCurve = [&](const BandPowers& powers, double curveScale, Color stroke, auto& levels) {
+        std::optional<Point> previous;
+        for (size_t band = 0; band < kBandCount; ++band) {
+            if (powers[band] <= 0.0) {
+                previous.reset();
+                continue;
+            }
+            levels[band] = 10.0 * std::log10(powers[band] / curveScale);
+            const Point point{plot.left + (static_cast<float>(band) + 0.5f) * bandWidth,
+                              yForDb(*levels[band])};
+            if (previous && (previous->y < plot.bottom || point.y < plot.bottom)) {
+                output.addLine(previous->x, previous->y, point.x, point.y, stroke, 2.0f, true);
+            } else if (!previous && point.y < plot.bottom) {
+                output.addFillEllipse(point.x - 2.0f, point.y - 2.0f, 4.0f, 4.0f, stroke);
+            }
+            previous = point;
         }
-        plot.referenceDb[band] = 10.0 * std::log10(reference[band]);
-        const Point point{plot.left + (static_cast<float>(band) + 0.5f) * bandWidth,
-                          yForDb(*plot.referenceDb[band])};
-        if (hasPrevious) {
-            output.addLine(previous.x, previous.y, point.x, point.y, color(0xFFC785), 2.0f, true);
-        } else {
-            output.addFillEllipse(point.x - 2.0f, point.y - 2.0f, 4.0f, 4.0f, color(0xFFC785));
-        }
-        previous = point;
-        hasPrevious = true;
+    };
+    if (showLive_ && latestPowers_) {
+        const auto live = comparing ? alignToReference(*latestPowers_, reference) : *latestPowers_;
+        const double livePeak = *std::max_element(live.begin(), live.end());
+        if (livePeak > 0.0) drawCurve(live, comparing ? 1.0 : livePeak, kLiveColor, plot.liveDb);
     }
+    drawCurve(reference, 1.0, color(0xFFC785), plot.referenceDb);
     return plot;
 }
 

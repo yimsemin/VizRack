@@ -38,7 +38,9 @@ Only the following, which must behave identically in both products, is shared:
 - Cumulative Spectrum: a stereo power spectrum averaged over active audio in
   roughly one-third-octave bands. Reference mode aligns total power over bands
   covered by both spectra. The silence gate, pause and reset preserve the
-  measurement boundaries.
+  measurement boundaries. The optional live line shows the latest completed
+  FFT window on the reference scale. With the reference hidden, the strongest
+  band of each spectrum is independently set to 0 dB.
 - The platform-neutral minimal drawing commands.
 
 WASAPI, Win32 windows and menus, GDI+, VST3 and file storage stay Windows-only. A

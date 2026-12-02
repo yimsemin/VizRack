@@ -24,6 +24,8 @@ constexpr UINT kReferenceBase = 962;
 constexpr UINT kReferenceSourceBase = 966;
 constexpr UINT kGuideBase = 970;
 constexpr UINT kGuideSourceBase = 980;
+constexpr UINT kShowLiveCommand = 984;
+constexpr ULONGLONG kInputTimeoutMs = 300;
 
 struct Source {
     Str name;
@@ -140,6 +142,7 @@ void CumulativeSpectrumView::detach() {
     backBuffer_.reset();
     engine_.reset();
     hoverPoint_.reset();
+    lastBatchAt_.reset();
 }
 
 void CumulativeSpectrumView::resize(int width, int height) {
@@ -160,11 +163,24 @@ void CumulativeSpectrumView::updateSamples() {
         return;
     }
     const auto batch = ring_.popLatestPlanar(left_.data(), right_.data(), left_.size());
-    if (batch.count == 0) return;
+    const auto now = GetTickCount64();
+    const bool hadLiveData = engine_.hasLiveData();
+    if (batch.count == 0) {
+        if (lastBatchAt_ && now - *lastBatchAt_ >= kInputTimeoutMs) {
+            lastBatchAt_.reset();
+            engine_.endInputSegment();
+            if (engine_.showLive() && hadLiveData) InvalidateRect(hwnd_, nullptr, FALSE);
+        }
+        return;
+    }
+    lastBatchAt_ = now;
     const double previousSeconds = engine_.seconds();
     engine_.ingest(std::span(left_).first(batch.count), std::span(right_).first(batch.count),
                    batch.sampleRate, batch.discontinuous);
-    if (engine_.seconds() != previousSeconds) InvalidateRect(hwnd_, nullptr, FALSE);
+    if (engine_.seconds() != previousSeconds ||
+        (engine_.showLive() && engine_.hasLiveData() != hadLiveData)) {
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
 }
 
 void CumulativeSpectrumView::drawOverlay(HDC dc, float width) const {
@@ -275,6 +291,12 @@ void CumulativeSpectrumView::drawReadout(
     if (showScale) {
         graphics.DrawString(scaleLabel.c_str(), -1, &smallFont,
                             {width - 12.0f, 60.0f}, &right, &muted);
+    }
+    if (engine_.showLive()) {
+        const auto liveLabel = trw(Str::CumulativeSpectrumLive);
+        const Gdiplus::SolidBrush live(Gdiplus::Color(0xFF000000u | Engine::kLiveColor.rgb));
+        graphics.DrawString(liveLabel.c_str(), -1, &smallFont,
+                            {12.0f, plot.top - lineHeight - 4.0f}, &live);
     }
 }
 
@@ -399,6 +421,8 @@ void CumulativeSpectrumView::showOptionsMenu(POINT point) {
     AppendMenuW(menu, MF_STRING, kPauseCommand,
                 trw(engine_.paused() ? Str::CumulativeSpectrumResume : Str::CumulativeSpectrumPause).c_str());
     AppendMenuW(menu, MF_STRING, kResetCommand, trw(Str::CumulativeSpectrumReset).c_str());
+    AppendMenuW(menu, MF_STRING | (engine_.showLive() ? MF_CHECKED : MF_UNCHECKED),
+                kShowLiveCommand, trw(Str::CumulativeSpectrumShowLive).c_str());
     appendSourceGroup(menu, Str::CumulativeSpectrumReferenceMenu, kReferences,
                       kReferenceBase, kReferenceSourceBase, static_cast<UINT>(reference_));
     appendSourceGroup(menu, Str::CumulativeSpectrumGuideMenu, kGuides,
@@ -413,6 +437,9 @@ void CumulativeSpectrumView::showOptionsMenu(POINT point) {
     } else if (command == kResetCommand) {
         ring_.discardOlderThan(0);
         engine_.reset();
+        lastBatchAt_.reset();
+    } else if (command == kShowLiveCommand) {
+        engine_.setShowLive(!engine_.showLive());
     } else if (command >= kReferenceBase && command < kReferenceBase + kReferences.size()) {
         selectReference(static_cast<Reference>(command - kReferenceBase));
     } else if (command > kReferenceSourceBase && command < kReferenceSourceBase + kReferences.size()) {
