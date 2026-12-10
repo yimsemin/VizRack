@@ -106,6 +106,17 @@ readout still reports levels below that range. With the reference hidden,
 The right-click menu groups references and frequency guides under their own
 headings. Each preset submenu offers a selection command and a source link.
 
+Choose **Load reference track…** to use a local WAV, MP3, FLAC, M4A, AAC, or WMA
+file, depending on the Windows media features and codecs installed. VizRack
+measures the file in the background using the same active-audio analysis as
+playback. The file is never played. Mono files are measured as equal left and
+right channels. For multichannel files VizRack measures front left and right.
+When analysis completes, the orange curve becomes the track's average spectrum
+and the chart shows its file name. Playback measurements keep accumulating
+during analysis unless paused. **Cancel track analysis** keeps the previous
+reference, as does a failed import. The track reference lasts until you select
+another reference or close VizRack.
+
 The default uses [Robert Harley's ten frequency regions](https://www.crutchfield.com/learn/homeaudio/introguideexcerpt.html).
 The Stereophile guide uses J. Gordon Holt's broad divisions, with boundaries at
 160 Hz and 1.3 kHz and labels shown from 20 Hz to 20 kHz.

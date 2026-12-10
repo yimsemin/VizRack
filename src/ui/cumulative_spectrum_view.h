@@ -1,11 +1,14 @@
 #pragma once
 
 #include "builtin/cumulative_spectrum_engine.h"
+#include "platform/reference_track.h"
 #include "ui/gdi_back_buffer.h"
 #include "ui/gdi_draw_list_renderer.h"
 
+#include <future>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 #include <windows.h>
 
@@ -24,7 +27,7 @@ public:
     void setShowOverlay(bool show);
 
 private:
-    enum class Reference { none, popularMusic, musicNoise };
+    enum class Reference { none, popularMusic, musicNoise, track };
 
     void updateSamples();
     void paint();
@@ -35,6 +38,8 @@ private:
                          float width, float height) const;
     void showOptionsMenu(POINT point);
     void importFrequencyResponse(bool withTarget);
+    void importReferenceTrack();
+    void pollReferenceTrack();
     void selectReference(Reference reference);
     static LRESULT CALLBACK windowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
     LRESULT proc(UINT message, WPARAM wParam, LPARAM lParam);
@@ -46,12 +51,16 @@ private:
     std::optional<ULONGLONG> lastBatchAt_;
     std::wstring responseName_;
     std::wstring targetName_;
+    std::wstring referenceTrackName_;
+    std::wstring pendingTrackName_;
     Reference reference_{Reference::popularMusic};
     builtin::CumulativeSpectrumEngine engine_;
     builtin::DrawList drawList_;
     GdiBackBuffer backBuffer_;
     GdiDrawListRenderer renderer_;
     std::vector<float> left_, right_;
+    std::future<ReferenceTrackResult> trackResult_;
+    std::jthread trackWorker_;
 };
 
 } // namespace vizrack

@@ -31,8 +31,8 @@ VizRack은 Windows에서 재생 중인 음악에 맞춰 움직이는 화면을 �
   채워진 3D 표면 또는 Joy Division 스타일의 은선 능선으로 표시
 - **Star Guitar** — 음악의 주파수 대역에 반응해 가로로 흐르는 리듬 시퀀서 풍경
 - **Rhythm Ripple** — 박자에 맞춰 잔잔한 물웅덩이에 떨어지는 빗방울
-- **누적 스펙트럼** — 재생 신호의 평균 주파수 균형을 기준선과 비교하고,
-  막대에 마우스를 올려 정확한 값을 확인
+- **누적 스펙트럼** — 재생 신호의 평균 주파수 균형을 기본 제공 기준이나 기준 트랙과
+  비교하고, 막대에 마우스를 올려 대역별 레벨 확인
 - **선택형 외부 비주얼라이저** — mvMeter2와 AnSpec을 설치해 원하는 계측 화면으로 전환
 - **감상에 맞춘 창 설정** — 항상 위, 테두리 숨김, 투명도
 
@@ -64,7 +64,7 @@ VizRack은 **Windows 10 버전 1703 이상 또는 Windows 11이 설치된 x64 PC
 | 드래그 / 마우스 휠 (클래식 캐스케이드) | 표면 회전 / 원근 조절 |
 | 왼쪽 클릭 (Rhythm Ripple) | 클릭한 위치에 물방울 떨어뜨리기 |
 | 오른쪽 클릭 > 싱크 지연 (Rhythm Ripple) | 음악에 반응하는 물결을 0–300 ms 범위에서 50 ms씩 늦추기 |
-| 오른쪽 클릭 (누적 스펙트럼) | 누적 일시정지·재개·초기화, 실시간 스펙트럼 켜기·끄기, 기준 스펙트럼과 음역대 구분 선택, [이어폰·헤드폰 FR 비교](docs/BUILTIN_VISUALIZER_CORE.md#headphone-frequency-response-comparison) |
+| 오른쪽 클릭 (누적 스펙트럼) | 누적 일시정지·재개·초기화, 실시간 스펙트럼 켜기·끄기, [기본 제공 기준 선택 또는 기준 트랙 불러오기](docs/BUILTIN_VISUALIZER_CORE.md#cumulative-spectrum-references), 음역대 구분 선택, [이어폰·헤드폰 FR 비교](docs/BUILTIN_VISUALIZER_CORE.md#headphone-frequency-response-comparison) |
 | `F10` 또는 `Alt` 탭 | 테두리를 숨긴 상태에서 메뉴 열기 |
 
 `View`(보기) 메뉴에서 항상 위, 테두리 숨김, 오버레이 텍스트 표시 여부, 투명도,
