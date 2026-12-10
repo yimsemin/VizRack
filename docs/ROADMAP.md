@@ -9,4 +9,5 @@
 
 - **Reference track comparison.** Load a local audio file and compare its average
   spectrum with playback. See [Cumulative Spectrum references](BUILTIN_VISUALIZER_CORE.md#cumulative-spectrum-references)
-  for supported formats and controls.
+  for supported formats and controls, and [verification](verification.md#reference-track-comparison)
+  for the tested formats and remaining UI checks.
