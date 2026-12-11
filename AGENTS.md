@@ -27,8 +27,7 @@ out\build\vs2026-x64\Release\VizRack.exe --smoke-test   # opens, self-closes, ex
   packaging” in [README.md](README.md).
 - Tests are one file, `tests/test_main.cpp`, with a hand-rolled `CHECK`. Add a case
   as a function and call it from `main()`.
-- The GitHub contribution workflow checks PR titles, descriptions, and commit messages.
-  Run the build and tests locally.
+- Run the build and tests locally.
 - Keep the build warning-clean under `/W4 /permissive-`. The project uses
   neither clang-tidy nor clang-format.
 
@@ -139,8 +138,8 @@ folder at the project root. Keep the files and their names out of Git.
 
 ## Branching, commits, releases
 
-`main` is the only long-lived branch. Commit once `cmake --build`, `ctest` and
-`--smoke-test` pass. `CHANGELOG.md` is the source of truth for release notes.
+`main` is the only long-lived branch. See the release process for verification.
+`CHANGELOG.md` is the source of truth for release notes.
 
 Full rules — parallel work, the merge procedure, commit conventions, the release
 runbook — are in **`docs/RELEASE_PROCESS.md`**; changelog wording is in
@@ -152,12 +151,12 @@ Deeper design docs: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
 [`docs/BUILTIN_VISUALIZER_CORE.md`](docs/BUILTIN_VISUALIZER_CORE.md),
 [`docs/RELEASE_PROCESS.md`](docs/RELEASE_PROCESS.md).
 
-<!-- ysm-baseline:start rev=2270854182 -->
+<!-- ysm-baseline:start rev=3062316474 -->
 ## 공통 작업 규칙
 
 이 구역은 [`ysm-skills` 프로젝트 적용 표준](https://github.com/yimsemin/ysm-skills/blob/main/baseline/project-standard.md)에 따라 갱신한다. 프로젝트 고유 규칙과 채택한 [조건부 기준](https://github.com/yimsemin/ysm-skills/blob/main/baseline/conditional-rules.md)은 관리 구역 밖에 둔다.
 
-- Git 훅은 `core.hooksPath=.githooks`로 활성화한다. 커밋 메시지와 PR 제목·본문에는 기여자와 봇 모두 AI 표식·트레일러를 넣지 않는다. PR이 필요한 보호 브랜치에서는 GitHub 기여 검사를 필수로 둔다.
+- Git 훅은 `core.hooksPath=.githooks`로 활성화한다. 커밋 메시지와 PR 제목·본문에는 기여자와 봇 모두 AI 표식·트레일러를 넣지 않는다.
 - 저장소 내부 작업 브랜치는 `feat/`, `fix/`, `docs/`, `chore/`, `ci/` 뒤에 kebab-case를 권장한다. 커밋·PR 제목은 `<type>(<선택 scope>): <요약>` 형식을 따른다.
 - `main`과 `develop`은 PR로 갱신한다. `main`의 첫 커밋과 쓰기 권한자가 한 명인 저장소의 직행 선언은 예외다. 보호 브랜치와 태그의 강제 변경은 팀의 승인과 [표준에 명시된 보호 절차](https://github.com/yimsemin/ysm-skills/blob/main/baseline/project-standard.md#git-예외와-프로젝트별-설정)를 따른다.
 - Dependabot이 지원하는 의존성 또는 외부 GitHub Actions를 실제로 사용하는 활성 저장소에는 Dependabot을 설정한다. Dependabot PR은 유지관리자가 검토 후 승인해 병합하고 작업 브랜치를 정리한다. 자동 병합은 금지한다.
