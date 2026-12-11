@@ -12,10 +12,12 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <span>
+#include <utility>
 
 namespace vizrack {
 namespace {
@@ -32,6 +34,8 @@ constexpr UINT kShowLiveCommand = 984;
 constexpr UINT kLoadDeviationCommand = 985;
 constexpr UINT kLoadMeasurementCommand = 986;
 constexpr UINT kClearResponseCommand = 987;
+constexpr UINT kLoadTrackCommand = 988;
+constexpr UINT kCancelTrackCommand = 989;
 constexpr ULONGLONG kInputTimeoutMs = 300;
 constexpr std::streamoff kMaxResponseBytes = 2 * 1024 * 1024;
 
@@ -95,13 +99,13 @@ void appendSourceGroup(HMENU menu, Str name, std::span<const Source> sources,
                 selectBase, menuName(sources.front().choice).c_str());
 }
 
-std::filesystem::path pickFrequencyResponse(HWND owner, Str prompt) {
+std::filesystem::path pickFile(HWND owner, Str prompt, Str filterLabel, const wchar_t* extensions) {
     Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
     if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                                 IID_PPV_ARGS(dialog.GetAddressOf())))) return {};
     const auto title = trw(prompt);
-    const auto filter = trw(Str::CumulativeSpectrumFrFilter);
-    const COMDLG_FILTERSPEC filters[] = {{filter.c_str(), L"*.txt;*.csv;*.tsv"}};
+    const auto filter = trw(filterLabel);
+    const COMDLG_FILTERSPEC filters[] = {{filter.c_str(), extensions}};
     dialog->SetTitle(title.c_str());
     dialog->SetFileTypes(static_cast<UINT>(std::size(filters)), filters);
     FILEOPENDIALOGOPTIONS options{};
@@ -115,6 +119,10 @@ std::filesystem::path pickFrequencyResponse(HWND owner, Str prompt) {
     const std::filesystem::path path(raw);
     CoTaskMemFree(raw);
     return path;
+}
+
+std::filesystem::path pickFrequencyResponse(HWND owner, Str prompt) {
+    return pickFile(owner, prompt, Str::CumulativeSpectrumFrFilter, L"*.txt;*.csv;*.tsv");
 }
 
 std::vector<builtin::FrequencyResponsePoint> readFrequencyResponse(
@@ -175,6 +183,12 @@ bool CumulativeSpectrumView::attach(HINSTANCE instance, HWND parent, std::string
 }
 
 void CumulativeSpectrumView::detach() {
+    if (trackWorker_.joinable()) {
+        trackWorker_.request_stop();
+        trackWorker_.join();
+        trackResult_ = {};
+        pendingTrackName_.clear();
+    }
     if (hwnd_) {
         KillTimer(hwnd_, kRefreshTimer);
         DestroyWindow(hwnd_);
@@ -315,19 +329,29 @@ void CumulativeSpectrumView::drawReadout(
         graphics.DrawString(name.c_str(), -1, &smallFont,
                             {midpoint, plot.bottom + 26.0f}, &center, &text);
     }
-    const auto source = trw(kSourceLabels[static_cast<size_t>(reference_)]);
+    const bool loadingTrack = trackResult_.valid() && !trackWorker_.get_stop_token().stop_requested();
+    std::wstring source;
+    if (loadingTrack) {
+        source = std::vformat(trw(Str::CumulativeSpectrumTrackLoading), std::make_wformat_args(pendingTrackName_));
+    } else if (reference_ == Reference::track) {
+        source = std::vformat(trw(Str::CumulativeSpectrumTrackSource), std::make_wformat_args(referenceTrackName_));
+    } else {
+        source = trw(kSourceLabels[static_cast<size_t>(reference_)]);
+    }
     Gdiplus::StringFormat label;
     label.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
     label.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
     Gdiplus::SolidBrush amber(Gdiplus::Color(255, 255, 199, 133));
     const auto scaleLabel = trw(Str::CumulativeSpectrumShareScale);
     const float scaleWidth = overlayTextWidth(graphics, scaleLabel, smallFont);
-    const bool showScale = reference_ != Reference::none && statusFits &&
+    const bool showScale = !loadingTrack && reference_ != Reference::none && statusFits &&
                            overlayTextWidth(graphics, source, smallFont) + scaleWidth + 36.0f <= width;
     const float reservedWidth = !statusFits ? statusWidth : showScale ? scaleWidth : 0.0f;
     const float sourceWidth = width - 36.0f - reservedWidth;
-    graphics.DrawString(source.c_str(), -1, &smallFont, {12.0f, 60.0f, sourceWidth, lineHeight},
-                        &label, reference_ == Reference::none ? &muted : &amber);
+    if (sourceWidth > 0.0f) {
+        graphics.DrawString(source.c_str(), -1, &smallFont, {12.0f, 60.0f, sourceWidth, lineHeight},
+                            &label, loadingTrack || reference_ == Reference::none ? &muted : &amber);
+    }
     if (showScale) {
         graphics.DrawString(scaleLabel.c_str(), -1, &smallFont,
                             {width - 12.0f, 60.0f}, &right, &muted);
@@ -457,6 +481,7 @@ void CumulativeSpectrumView::paint() {
 }
 
 void CumulativeSpectrumView::selectReference(Reference reference) {
+    trackWorker_.request_stop();
     switch (reference) {
         case Reference::none:
             engine_.setReference({});
@@ -467,8 +492,54 @@ void CumulativeSpectrumView::selectReference(Reference reference) {
         case Reference::musicNoise:
             engine_.setReference(builtin::CumulativeSpectrumEngine::musicNoiseReference());
             break;
+        case Reference::track:
+            return;
     }
     reference_ = reference;
+    referenceTrackName_.clear();
+}
+
+void CumulativeSpectrumView::importReferenceTrack() {
+    if (trackWorker_.joinable()) return;
+    const auto path = pickFile(GetAncestor(hwnd_, GA_ROOT), Str::CumulativeSpectrumTrackPick,
+                               Str::CumulativeSpectrumTrackFilter, L"*.wav;*.mp3;*.flac;*.m4a;*.aac;*.wma");
+    if (!hwnd_ || path.empty()) return;
+    try {
+        pendingTrackName_ = path.filename().wstring();
+        std::packaged_task<ReferenceTrackResult(std::stop_token)> task(
+            [path](std::stop_token stop) { return analyzeReferenceTrack(path, stop); });
+        auto result = task.get_future();
+        trackWorker_ = std::jthread(std::move(task));
+        trackResult_ = std::move(result);
+    } catch (const std::exception&) {
+        MessageBoxW(GetAncestor(hwnd_, GA_ROOT), trw(Str::CumulativeSpectrumTrackFailed).c_str(),
+                    trw(Str::CumulativeSpectrumTrackPick).c_str(), MB_OK);
+    }
+}
+
+void CumulativeSpectrumView::pollReferenceTrack() {
+    if (!trackResult_.valid() || trackResult_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+    const bool cancelled = trackWorker_.get_stop_token().stop_requested();
+    trackWorker_.join();
+    ReferenceTrackResult result;
+    try {
+        result = trackResult_.get();
+    } catch (const std::exception&) {
+        // Decode and allocation failures use the same user-facing error.
+    }
+    auto name = std::exchange(pendingTrackName_, {});
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    if (cancelled || result.status == ReferenceTrackStatus::cancelled) return;
+    if (result.status == ReferenceTrackStatus::loaded) {
+        engine_.setReference(result.powers);
+        referenceTrackName_ = std::move(name);
+        reference_ = Reference::track;
+        return;
+    }
+    const auto message = result.status == ReferenceTrackStatus::unavailable ? Str::CumulativeSpectrumTrackUnavailable
+                       : result.status == ReferenceTrackStatus::noSpectrum ? Str::CumulativeSpectrumTrackNoAudio
+                                                                           : Str::CumulativeSpectrumTrackFailed;
+    MessageBoxW(GetAncestor(hwnd_, GA_ROOT), trw(message).c_str(), trw(Str::CumulativeSpectrumTrackPick).c_str(), MB_OK);
 }
 
 void CumulativeSpectrumView::importFrequencyResponse(bool withTarget) {
@@ -528,6 +599,13 @@ void CumulativeSpectrumView::showOptionsMenu(POINT point) {
     }
     appendSourceGroup(menu, Str::CumulativeSpectrumReferenceMenu, kReferences,
                       kReferenceBase, kReferenceSourceBase, static_cast<UINT>(reference_));
+    if (trackWorker_.joinable() && !trackWorker_.get_stop_token().stop_requested()) {
+        AppendMenuW(menu, MF_STRING, kCancelTrackCommand, trw(Str::CumulativeSpectrumTrackCancel).c_str());
+    } else {
+        const UINT trackFlags = (reference_ == Reference::track ? MF_CHECKED : 0u) |
+                                (trackWorker_.joinable() ? MF_GRAYED : 0u);
+        AppendMenuW(menu, MF_STRING | trackFlags, kLoadTrackCommand, trw(Str::CumulativeSpectrumTrackLoad).c_str());
+    }
     appendSourceGroup(menu, Str::CumulativeSpectrumGuideMenu, kGuides,
                       kGuideBase, kGuideSourceBase, static_cast<UINT>(engine_.regionGuide()));
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y,
@@ -551,6 +629,10 @@ void CumulativeSpectrumView::showOptionsMenu(POINT point) {
         targetName_.clear();
     } else if (command >= kReferenceBase && command < kReferenceBase + kReferences.size()) {
         selectReference(static_cast<Reference>(command - kReferenceBase));
+    } else if (command == kLoadTrackCommand) {
+        importReferenceTrack();
+    } else if (command == kCancelTrackCommand) {
+        trackWorker_.request_stop();
     } else if (command > kReferenceSourceBase && command < kReferenceSourceBase + kReferences.size()) {
         ShellExecuteW(hwnd_, L"open", kReferences[command - kReferenceSourceBase].url,
                       nullptr, nullptr, SW_SHOWNORMAL);
@@ -581,6 +663,7 @@ LRESULT CumulativeSpectrumView::proc(UINT message, WPARAM wParam, LPARAM lParam)
         case WM_TIMER:
             if (wParam == kRefreshTimer) {
                 updateSamples();
+                pollReferenceTrack();
                 return 0;
             }
             break;

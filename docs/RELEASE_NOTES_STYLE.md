@@ -100,7 +100,7 @@ Not marketing.
 ## SemVer while pre-1.0
 
 - `0.MINOR.0` — new visualizers or features (may include fixes too).
-- `0.0.PATCH` — fixes only, no new surface area. If a patch's notes end up with
+- `0.MINOR.PATCH` — fixes only, no new surface area. If a patch's notes end up with
   an `### Added` entry, that's the signal it should have been a minor bump —
   change the version, not the section.
 - A genuinely breaking change to settings/data layout still only bumps the minor
@@ -110,6 +110,5 @@ Not marketing.
 
 ## Cutting a release
 
-The runbook is in `docs/RELEASE_PROCESS.md` ▸ Cutting a release. This document
-stops at making sure `[Unreleased]` reads the way the release should — italic lead
-line present, every entry in the right section, worded as above.
+Follow [Cutting a release](RELEASE_PROCESS.md#cutting-a-release) to turn
+`[Unreleased]` into a published release.

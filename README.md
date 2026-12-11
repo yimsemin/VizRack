@@ -32,7 +32,7 @@ keeps going even after you close VizRack.
   by the music's frequency bands
 - **Rhythm Ripple** — rain falling on a still puddle in time with the beat
 - **Cumulative Spectrum** — average the frequency balance of your playback,
-  compare it with a fixed reference, and read exact values by hovering over a band
+  compare it with a preset or a reference track, and hover over a band to read its levels
 - **Optional external visualizers** — install mvMeter2 or AnSpec to switch to the
   metering screen you prefer
 - **Window settings for listening** — always on top, hidden border and opacity
@@ -64,7 +64,7 @@ Choose `More info > Run anyway` only when you trust where the file came from.
 | Drag / mouse wheel (Classic Cascade) | Rotate the surface / change perspective |
 | Left-click (Rhythm Ripple) | Drop a ripple at the cursor |
 | Right-click > Sync delay (Rhythm Ripple) | Delay music-triggered ripples by 0–300 ms in 50 ms steps |
-| Right-click (Cumulative Spectrum) | Pause, resume, or reset the analysis, toggle the live spectrum, choose a reference or frequency-region guide, or [compare headphone FR](docs/BUILTIN_VISUALIZER_CORE.md#headphone-frequency-response-comparison) |
+| Right-click (Cumulative Spectrum) | Pause, resume, or reset analysis, toggle the live spectrum, [choose a preset or load a reference track](docs/BUILTIN_VISUALIZER_CORE.md#cumulative-spectrum-references), choose a frequency-region guide, or [compare headphone FR](docs/BUILTIN_VISUALIZER_CORE.md#headphone-frequency-response-comparison) |
 | `F10` or tap `Alt` | Open the menu while the border is hidden |
 
 The `View` menu changes always-on-top, hidden border, overlay text visibility,
@@ -125,8 +125,7 @@ writes them to the log.
 
 </details>
 
-<details>
-<summary>Building and packaging</summary>
+## Building and packaging
 
 You need the **Desktop development with C++** workload of Visual Studio Build
 Tools 2026, the Windows SDK, CMake 4.2 or newer and Git, plus a local Steinberg
@@ -141,16 +140,20 @@ An existing checkout at the same revision can be supplied with
 submodules are missing, run `git submodule update --init --recursive` from
 that SDK directory. The build checks the SDK commit and submodule revisions.
 
-Build and verify:
+Run the Release build and checks in Developer PowerShell. If `cmake` and
+`ctest` are missing from `PATH`, add the `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin`
+directory from your Visual Studio Build Tools installation to this session's
+`PATH`.
 
 ```powershell
 cmake --preset vs2026-x64
 cmake --build --preset release
 ctest --preset release
-out\build\vs2026-x64\Release\VizRack.exe --smoke-test
+$smoke = Start-Process .\out\build\vs2026-x64\Release\VizRack.exe -ArgumentList --smoke-test -Wait -PassThru
+if ($smoke.ExitCode -ne 0) { throw "Smoke test failed ($($smoke.ExitCode))" }
 ```
 
-Build the portable ZIP with:
+Build the portable ZIP and its SHA-256 file under `out/package`.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1
@@ -160,9 +163,8 @@ The platform boundary and change rules for the built-in visualizers are in
 [`docs/BUILTIN_VISUALIZER_CORE.md`](docs/BUILTIN_VISUALIZER_CORE.md); the overall
 structure, including how localization works, is in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-See the [roadmap](docs/ROADMAP.md) for feature status and remaining work.
-
-</details>
+See the [roadmap](https://github.com/yimsemin/VizRack/blob/main/docs/ROADMAP.md) for feature status and the
+[release process](https://github.com/yimsemin/VizRack/blob/main/docs/RELEASE_PROCESS.md) for branch, PR and release procedures.
 
 ## Credits
 

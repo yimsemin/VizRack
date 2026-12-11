@@ -86,6 +86,10 @@ target_compile_definitions(vizrack_core PUBLIC UNICODE _UNICODE NOMINMAX WIN32_L
 target_compile_options(vizrack_core PRIVATE /W4 /permissive- /EHsc /utf-8)
 target_link_libraries(vizrack_core PUBLIC ole32 shell32)
 
+add_library(vizrack_reference_track STATIC src/platform/reference_track.cpp src/platform/reference_track.h)
+target_compile_options(vizrack_reference_track PRIVATE /W4 /permissive- /EHsc /utf-8)
+target_link_libraries(vizrack_reference_track PRIVATE vizrack_builtin_core vizrack_core mfuuid uuid)
+
 add_executable(VizRack WIN32
     resources/app.rc
     resources/app.manifest
@@ -133,6 +137,7 @@ target_compile_options(VizRack PRIVATE /W4 /permissive- /EHsc /utf-8 /Zc:char8_t
 target_link_libraries(VizRack PRIVATE
     vizrack_builtin_core
     vizrack_core
+    vizrack_reference_track
     sdk_hosting
     avrt
     comctl32
@@ -163,7 +168,7 @@ install(FILES docs/ARCHITECTURE.md docs/BUILTIN_VISUALIZER_CORE.md
 if(VIZRACK_BUILD_TESTS)
     enable_testing()
     add_executable(VizRackTests tests/test_main.cpp)
-    target_link_libraries(VizRackTests PRIVATE vizrack_builtin_core vizrack_core)
+    target_link_libraries(VizRackTests PRIVATE vizrack_builtin_core vizrack_core vizrack_reference_track)
     target_compile_definitions(VizRackTests PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(VizRackTests PRIVATE /W4 /permissive- /EHsc /utf-8)
     add_test(NAME VizRackTests COMMAND VizRackTests)

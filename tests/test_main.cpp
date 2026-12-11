@@ -16,6 +16,7 @@
 #include "core/portable_paths.h"
 #include "core/reconnect_policy.h"
 #include "core/settings.h"
+#include "platform/reference_track.h"
 #include "vst/plugin_catalog.h"
 
 #include <windows.h>
@@ -1433,6 +1434,83 @@ void testCumulativeSpectrumReferences() {
     CHECK(engine.seconds() == seconds);
 }
 
+void testReferenceTrack(const std::filesystem::path& directory) {
+    using vizrack::ReferenceTrackStatus;
+    using vizrack::analyzeReferenceTrack;
+    using vizrack::builtin::CumulativeSpectrumEngine;
+    const auto path = directory / L"기준 트랙.wav";
+    constexpr uint32_t sampleRate = 48000;
+    const std::vector<float> silence(sampleRate, 0.0f);
+    std::vector<float> left(sampleRate), right(sampleRate);
+    for (size_t i = 0; i < sampleRate; ++i) {
+        const double time = static_cast<double>(i) / sampleRate;
+        left[i] = static_cast<float>(0.5 * std::sin(2.0 * std::numbers::pi * 900.0 * time));
+        right[i] = static_cast<float>(0.5 * std::sin(2.0 * std::numbers::pi * 3600.0 * time));
+    }
+    const auto writeWave = [&](const std::vector<float>& a, const std::vector<float>& b) {
+        const uint16_t channels = b.empty() ? 1 : 2;
+        const uint16_t blockAlign = channels * 2;
+        const uint32_t dataSize = static_cast<uint32_t>(a.size()) * blockAlign;
+        std::ofstream file(path, std::ios::binary);
+        const auto writeNumber = [&file](auto value) {
+            file.write(reinterpret_cast<const char*>(&value), sizeof(value));
+        };
+        file.write("RIFF", 4);
+        writeNumber(uint32_t{36} + dataSize);
+        file.write("WAVEfmt ", 8);
+        writeNumber(uint32_t{16});
+        writeNumber(uint16_t{1}); // PCM
+        writeNumber(channels);
+        writeNumber(sampleRate);
+        writeNumber(sampleRate * blockAlign);
+        writeNumber(blockAlign);
+        writeNumber(uint16_t{16});
+        file.write("data", 4);
+        writeNumber(dataSize);
+        for (size_t i = 0; i < a.size(); ++i) {
+            writeNumber(static_cast<int16_t>(std::lround(a[i] * 32768.0)));
+            if (!b.empty()) writeNumber(static_cast<int16_t>(std::lround(b[i] * 32768.0)));
+        }
+        file.close();
+        CHECK(file.good());
+    };
+
+    CHECK(analyzeReferenceTrack(path).status == ReferenceTrackStatus::unreadable);
+    writeWave(left, right);
+    std::stop_source stop;
+    stop.request_stop();
+    CHECK(analyzeReferenceTrack(path, stop.get_token()).status == ReferenceTrackStatus::cancelled);
+    const auto stereo = analyzeReferenceTrack(path);
+    if (stereo.status == ReferenceTrackStatus::unavailable) {
+        std::cout << "Reference track decoding skipped: Windows media features unavailable\n";
+        return;
+    }
+    CHECK(stereo.status == ReferenceTrackStatus::loaded);
+    CumulativeSpectrumEngine engine;
+    engine.ingest(left, right, sampleRate);
+    engine.setReference(stereo.powers);
+    const auto comparison = engine.displayPowers();
+    for (size_t i = 0; i < comparison.audio.size(); ++i) {
+        CHECK(std::abs(comparison.audio[i] - comparison.reference[i]) < 0.0001);
+    }
+
+    writeWave(left, {});
+    const auto mono = analyzeReferenceTrack(path);
+    CHECK(mono.status == ReferenceTrackStatus::loaded);
+    CHECK(std::abs(std::accumulate(mono.powers.begin(), mono.powers.end(), 0.0) - 0.125) < 0.001);
+    writeWave(silence, {});
+    CHECK(analyzeReferenceTrack(path).status == ReferenceTrackStatus::noSpectrum);
+    auto shortTrack = left;
+    shortTrack.resize(100);
+    writeWave(shortTrack, {});
+    CHECK(analyzeReferenceTrack(path).status == ReferenceTrackStatus::noSpectrum);
+    {
+        std::ofstream file(path, std::ios::binary);
+        file << "Invalid WAV file";
+    }
+    CHECK(analyzeReferenceTrack(path).status == ReferenceTrackStatus::unreadable);
+}
+
 void testCumulativeSpectrumFrequencyRegions() {
     using vizrack::builtin::CumulativeSpectrumEngine;
     using vizrack::builtin::SpectrumRegionGuide;
@@ -1755,6 +1833,7 @@ int main() {
     testFrequencyResponseImport();
     testCumulativeSpectrumFrequencyResponse();
     testCumulativeSpectrumReferences();
+    testReferenceTrack(directory);
     testCumulativeSpectrumFrequencyRegions();
     testOscilloscopeCore();
     testReconnect();
