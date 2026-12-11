@@ -23,8 +23,7 @@ differences against the WAV. The pass limit was 0.00001 for lossless audio and
 | AAC (ADTS) | 0.000637297 | Pass |
 | WMA (WMA v2) | 0.000112307 | Pass |
 
-The cumulative spectrum startup and shutdown smoke test passed. Interactive
-verification remains open because the Windows automation tool denied access to
-VizRack. To check the file dialog, open **Load reference track…**, select one of
+The cumulative spectrum startup and shutdown smoke test passed. To verify the
+file dialog, open **Load reference track…**, select one of
 the encoded files, and verify that its name and orange curve appear. Reopen the
 dialog and cancel to check that the selected reference stays in place.

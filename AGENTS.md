@@ -13,21 +13,10 @@ released id.
 
 ## Build, test, run
 
-`cmake` / `ctest` are not on `PATH`; use the copy bundled with VS Build Tools:
-`C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\`
-
-```powershell
-cmake --preset vs2026-x64
-cmake --build --preset release
-ctest --preset release
-out\build\vs2026-x64\Release\VizRack.exe --smoke-test   # opens, self-closes, exit 0
-```
-
-- Restore the local VST3 SDK with the clone command under “Building and
-  packaging” in [README.md](README.md).
+Follow [Building and packaging](README.md#building-and-packaging) for the SDK
+checkout, build and local checks.
 - Tests are one file, `tests/test_main.cpp`, with a hand-rolled `CHECK`. Add a case
   as a function and call it from `main()`.
-- Run the build and tests locally.
 - Keep the build warning-clean under `/W4 /permissive-`. The project uses
   neither clang-tidy nor clang-format.
 
@@ -138,18 +127,8 @@ folder at the project root. Keep the files and their names out of Git.
 
 ## Branching, commits, releases
 
-`main` is the only long-lived branch. See the release process for verification.
-`CHANGELOG.md` is the source of truth for release notes.
-
-Full rules — parallel work, the merge procedure, commit conventions, the release
-runbook — are in **`docs/RELEASE_PROCESS.md`**; changelog wording is in
-`docs/RELEASE_NOTES_STYLE.md`. Do **not** bump `project(VizRack VERSION …)`, tag,
-or run `gh release` during normal development — release runbook only, on the
-user's explicit approval of a version.
-
-Deeper design docs: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
-[`docs/BUILTIN_VISUALIZER_CORE.md`](docs/BUILTIN_VISUALIZER_CORE.md),
-[`docs/RELEASE_PROCESS.md`](docs/RELEASE_PROCESS.md).
+Follow the [release process](docs/RELEASE_PROCESS.md) for parallel work, local
+verification, PRs and releases.
 
 <!-- ysm-baseline:start rev=3062316474 -->
 ## 공통 작업 규칙

@@ -217,8 +217,8 @@ current requirements.
 3. If the command contract changed, update every renderer in the same commit.
 4. In `VizRackTests`, verify every scene and palette, valid coordinates and point
    ranges, option correction, and capacity reuse across repeated frames.
-5. Run the Release build and `--smoke-test`, and verify visual changes by hand
-   with real audio.
+5. Run the [local Windows checks](../README.md#building-and-packaging) and
+   verify visual changes by hand with real audio.
 6. Once a web target exists, bind the native and web builds to the same CI change
    conditions.
 

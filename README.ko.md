@@ -44,7 +44,7 @@ VizRack은 **Windows 10 버전 1703 이상 또는 Windows 11이 설치된 x64 PC
 1. `VizRack-win-x64.zip`을 원하는 로컬 폴더에 완전히 압축 해제합니다.
 2. 압축을 푼 폴더에서 `VizRack.exe`를 실행합니다.
 3. 평소처럼 음악이나 영상을 재생합니다.
-4. `Plug-in > Art Visualizer`를 선택하고 `Space`를 눌러 장면을 바꿔 보세요.
+4. `플러그인 > 아트 비주얼라이저`를 선택하고 `Space`를 눌러 장면을 바꿔 보세요.
 
 설정을 저장하려면 ZIP 안에서 직접 실행하거나 `C:\Program Files` 같은 쓰기 제한
 폴더에 두지 마세요. 코드 서명이 없어 SmartScreen 경고가 나타날 수 있으며, 출처를
@@ -65,7 +65,7 @@ VizRack은 **Windows 10 버전 1703 이상 또는 Windows 11이 설치된 x64 PC
 | 왼쪽 클릭 (Rhythm Ripple) | 클릭한 위치에 물방울 떨어뜨리기 |
 | 오른쪽 클릭 > 싱크 지연 (Rhythm Ripple) | 음악에 반응하는 물결을 0–300 ms 범위에서 50 ms씩 늦추기 |
 | 오른쪽 클릭 (누적 스펙트럼) | 누적 일시정지·재개·초기화, 실시간 스펙트럼 켜기·끄기, [기본 제공 기준 선택 또는 기준 트랙 불러오기](docs/BUILTIN_VISUALIZER_CORE.md#cumulative-spectrum-references), 음역대 구분 선택, [이어폰·헤드폰 FR 비교](docs/BUILTIN_VISUALIZER_CORE.md#headphone-frequency-response-comparison) |
-| `F10` 또는 `Alt` 탭 | 테두리를 숨긴 상태에서 메뉴 열기 |
+| `F10` 또는 `Alt`만 짧게 누르기 | 테두리를 숨긴 상태에서 메뉴 열기 |
 
 `View`(보기) 메뉴에서 항상 위, 테두리 숨김, 오버레이 텍스트 표시 여부, 투명도,
 출력 장치, 표시 언어를 바꿀 수 있습니다. 기본값은 Windows의 기본 출력 장치를
@@ -81,7 +81,6 @@ VizRack은 Windows가 재생 중인 소리를 읽기만 하며 오디오 샘플�
 
 ## 그 밖의 내용
 
-외부 비주얼라이저(mvMeter2 · AnSpec) 설치, 문제 해결, 지원 범위와 제한, 빌드·패키징,
-크레딧, 라이선스는 영어 [README.md](README.md)에서 확인하세요. VizRack의 코드와 자체
-아이콘은 [MIT License](LICENSE), Copyright (c) 2026 subProject로 공개되며, "VST"는
-Steinberg Media Technologies GmbH의 등록 상표입니다.
+외부 비주얼라이저 설치, 문제 해결, 지원 범위, 크레딧, 라이선스는 영어
+[README.md](README.md)에서 확인하세요. 개발 환경과 빌드 명령은
+[빌드 및 패키징](README.md#building-and-packaging)에 있습니다.

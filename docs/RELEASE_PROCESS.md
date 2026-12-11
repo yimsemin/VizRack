@@ -5,18 +5,16 @@
 | Branch | Purpose |
 | --- | --- |
 | `main` | The only long-lived branch. Protected: changes land only through a squash-merged PR. Every release is tagged `vX.Y.Z` (annotated) on a `main` commit. |
-| `<type>/<slug>` | One branch per unit of work, cut from an up-to-date `origin/main`. Follow the [project standard](https://github.com/yimsemin/ysm-skills/blob/main/baseline/project-standard.md#git-예외와-프로젝트별-설정) for internal branch names. Delete the local and remote branches after merging. |
+| `<type>/<slug>` | One branch per unit of work, cut from an up-to-date `origin/main`. See the [shared rules](../AGENTS.md#공통-작업-규칙) for branch names. |
 
 ## Parallel work
 
 Several branches can be in flight at once. Keep them independent:
 
-- **One worktree per branch.** `git worktree add .claude/worktrees/<slug> -b <type>/<slug> origin/main`
-  gives each branch its own directory (inside the project folder, git-ignored) and its
-  own `out/` build tree, so parallel builds never collide. A new worktree has no
-  `external/vst3sdk`; pass `-DVIZRACK_VST3_SDK_PATH=<main checkout>/external/vst3sdk`
-  to reuse it instead of fetching again. `git worktree remove .claude/worktrees/<slug>` when the branch
-  merges.
+- **One worktree per branch.** Run `git worktree add -b <type>/<slug> "<worktree-path>" origin/main`
+  with a new checkout path. Each worktree has its own `out/` build directory.
+  To reuse an existing VST 3 SDK checkout, pass `-DVIZRACK_VST3_SDK_PATH=<path>`
+  to CMake as described in [Building and packaging](../README.md#building-and-packaging).
 - **Never merge one branch into another.** Each branch stays a clean delta against
   `main`. When `main` moves, `git fetch origin && git rebase origin/main` on the
   branch and resolve conflicts there.
@@ -24,16 +22,18 @@ Several branches can be in flight at once. Keep them independent:
   touch `src/builtin/` public headers, `draw_list.*`, the catalog registration or
   `src/core/i18n_strings.inc`, land one first and rebase the other onto the new
   `main` — do not develop the conflicting halves in parallel.
-- **Verify the change on its own branch.** For changes to the Windows app or its
-  build, run `cmake --build`, `ctest` and `VizRack.exe --smoke-test`. For changes
-  limited to prose or GitHub PR metadata checks, verify the changed files locally.
+## Local verification
+
+For Windows app or build changes, run the Release build, CTest and smoke test
+on the working branch. The commands are in [Building and packaging](../README.md#building-and-packaging).
+For prose-only changes, check the edited files and their links locally.
 
 ## Merging a finished branch
 
 1. `git fetch origin`; on the branch, `git rebase origin/main`.
 2. Resolve conflicts. A `CHANGELOG.md` `## [Unreleased]` conflict is expected when
    several branches added notes — keep every side's bullets.
-3. Repeat the checks relevant to the change on the rebased tip.
+3. Repeat the relevant [local checks](#local-verification) on the rebased tip.
 4. Push the branch and open a PR to `main`; squash-merge it (the PR title becomes
    the commit subject). Merge commits and rebase merges are disabled.
 5. Delete the branch (local + `origin`) and `git worktree remove` its worktree.
@@ -43,8 +43,7 @@ Several branches can be in flight at once. Keep them independent:
 - One logical, self-contained change per commit. Do not batch unrelated work
   into one commit, and never commit `out/` or other build artifacts.
 - Prefer English and the imperative mood for commit and PR titles. Follow the
-  title format, types and length enforced by `.githooks/commit-msg`. Use the [PR template](../.github/pull_request_template.md)
-  for the description.
+  title format, types and length in the [local commit hook](../.githooks/commit-msg).
 - The changelog is **not** derived from commit subjects. Any commit that changes
   what a user sees also edits `## [Unreleased]` in `CHANGELOG.md` in the same
   commit; internal commits (`refactor` / `docs` / `test` / `build` / `chore`)
@@ -54,21 +53,19 @@ Several branches can be in flight at once. Keep them independent:
 
 ## Cutting a release
 
-Only after the user gives explicit approval for a version. Run the release checks
-manually on Windows; opening a PR does not run them. Do not push tags or create
-GitHub releases outside this flow.
+Get explicit approval for the version before changing it, tagging or publishing.
+Run the release checks manually on Windows.
 
 1. On a `chore/release-vX-Y-Z` branch cut from `origin/main`, make sure
    `## [Unreleased]` in `CHANGELOG.md` reads the way the release should,
    including the italic one-line lead under the heading.
 2. Bump `project(VizRack VERSION X.Y.Z ...)` in `CMakeLists.txt`.
-3. Build Release, run `ctest` and `--smoke-test`, then run
-   `scripts\package.ps1`. It uses the configured build's CMake install manifest
-   to stage the ZIP, and writes the ZIP and its SHA-256 under `out/package`.
+3. Run the Release build, local checks and packaging commands in
+   [Building and packaging](../README.md#building-and-packaging).
 4. Generate the notes:
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\generate-release-notes.ps1
+   powershell -ExecutionPolicy Bypass -File .\scripts\generate-release-notes.ps1
    ```
 
    The script reads the version from `CMakeLists.txt`, promotes `[Unreleased]` to
@@ -78,12 +75,14 @@ GitHub releases outside this flow.
    script could not. It never invents entries.
 5. Commit the version bump, changelog and generated note
    (`chore(release): vX.Y.Z`), push, and squash-merge the PR into `main`.
-6. Tag the merged `main` commit and push the tag:
+6. Fetch `origin/main` and identify the release PR's squash commit. Set
+   `$releaseCommit` to that commit's SHA before tagging it.
 
    ```powershell
-   git checkout main
-   git pull --ff-only origin main
-   git tag -a vX.Y.Z -m "VizRack vX.Y.Z"
+   git fetch origin
+   git log --oneline origin/main
+   $releaseCommit = 'REPLACE_WITH_SQUASH_COMMIT_SHA'
+   git tag -a vX.Y.Z -m "VizRack vX.Y.Z" $releaseCommit
    git push origin refs/tags/vX.Y.Z
    ```
 
