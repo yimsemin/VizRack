@@ -54,8 +54,9 @@ Several branches can be in flight at once. Keep them independent:
 
 ## Cutting a release
 
-Only after the user gives explicit approval for a version. Do not push tags or
-create GitHub releases outside this flow.
+Only after the user gives explicit approval for a version. Run the release checks
+manually on Windows; opening a PR does not run them. Do not push tags or create
+GitHub releases outside this flow.
 
 1. On a `chore/release-vX-Y-Z` branch cut from `origin/main`, make sure
    `## [Unreleased]` in `CHANGELOG.md` reads the way the release should,
