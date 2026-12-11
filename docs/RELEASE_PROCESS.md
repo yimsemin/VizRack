@@ -24,28 +24,26 @@ Several branches can be in flight at once. Keep them independent:
   touch `src/builtin/` public headers, `draw_list.*`, the catalog registration or
   `src/core/i18n_strings.inc`, land one first and rebase the other onto the new
   `main` — do not develop the conflicting halves in parallel.
-- **Gate every branch on its own.** `cmake --build`, `ctest` and
-  `VizRack.exe --smoke-test` must pass on the branch before it is handed off.
+- **Verify the change on its own branch.** For changes to the Windows app or its
+  build, run `cmake --build`, `ctest` and `VizRack.exe --smoke-test`. For changes
+  limited to prose or GitHub PR metadata checks, verify the changed files locally.
 
 ## Merging a finished branch
 
 1. `git fetch origin`; on the branch, `git rebase origin/main`.
 2. Resolve conflicts. A `CHANGELOG.md` `## [Unreleased]` conflict is expected when
    several branches added notes — keep every side's bullets.
-3. Re-run `cmake --build`, `ctest` and `--smoke-test` on the rebased tip.
+3. Repeat the checks relevant to the change on the rebased tip.
 4. Push the branch and open a PR to `main`; squash-merge it (the PR title becomes
    the commit subject). Merge commits and rebase merges are disabled.
 5. Delete the branch (local + `origin`) and `git worktree remove` its worktree.
 
 ## Commits
 
-- One logical, self-contained change per commit. Commit after each meaningful step
-  once `cmake --build`, `ctest` and `VizRack.exe --smoke-test` all pass. Do not
-  batch unrelated work into one commit, and never commit `out/` or other build
-  artifacts.
+- One logical, self-contained change per commit. Do not batch unrelated work
+  into one commit, and never commit `out/` or other build artifacts.
 - Prefer English and the imperative mood for commit and PR titles. Follow the
-  title format, types and length enforced by `.githooks/commit-msg` and the
-  GitHub contribution workflow. Use the [PR template](../.github/pull_request_template.md)
+  title format, types and length enforced by `.githooks/commit-msg`. Use the [PR template](../.github/pull_request_template.md)
   for the description.
 - The changelog is **not** derived from commit subjects. Any commit that changes
   what a user sees also edits `## [Unreleased]` in `CHANGELOG.md` in the same
@@ -56,8 +54,9 @@ Several branches can be in flight at once. Keep them independent:
 
 ## Cutting a release
 
-Only after the user gives explicit approval for a version. Do not push tags or
-create GitHub releases outside this flow.
+Only after the user gives explicit approval for a version. Run the release checks
+manually on Windows; opening a PR does not run them. Do not push tags or create
+GitHub releases outside this flow.
 
 1. On a `chore/release-vX-Y-Z` branch cut from `origin/main`, make sure
    `## [Unreleased]` in `CHANGELOG.md` reads the way the release should,
