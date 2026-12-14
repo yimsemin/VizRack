@@ -28,8 +28,6 @@ keeps going even after you close VizRack.
   lean with the stereo image
 - **Classic Cascade / Joy Division** — a time-depth spectrum cascade, drawn as
   either a filled 3D surface or a Joy Division-style hidden-line ridge stack.
-  Right-click each view and open **Rendering** to choose GPU (default) or CPU.
-  If GPU rendering fails, the view switches to CPU and offers **Retry GPU**.
 - **Star Guitar** — a rhythmic, horizontally-scrolling parallax landscape driven
   by the music's frequency bands
 - **Rhythm Ripple** — rain falling on a still puddle in time with the beat
@@ -38,6 +36,11 @@ keeps going even after you close VizRack.
 - **Optional external visualizers** — install mvMeter2 or AnSpec to switch to the
   metering screen you prefer
 - **Window settings for listening** — always on top, hidden border and opacity
+
+Art Visualizer, Campfire, Classic Cascade and Joy Division use the GPU by default.
+Right-click a view and open **Rendering** to select CPU or GPU. Each view saves
+its own choice. If GPU rendering fails, the view switches to CPU and offers
+**Retry GPU**.
 
 ## Getting started
 

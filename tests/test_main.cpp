@@ -94,8 +94,12 @@ void testSettings(const std::filesystem::path& directory) {
     original.campfireParticleAmount = 90;
     original.campfireParticleIntensity = 60;
     original.spectrum3dPalette = 3;
+    CHECK(original.artGpu);
+    CHECK(original.campfireGpu);
     CHECK(original.spectrum3dGpu);
     CHECK(original.joyDivisionGpu);
+    original.artGpu = false;
+    original.campfireGpu = false;
     original.spectrum3dGpu = false;
     original.spectrum3dYaw = -135.5f;
     original.spectrum3dPitch = 62.0f;
@@ -134,6 +138,8 @@ void testSettings(const std::filesystem::path& directory) {
     CHECK(loaded.value.campfireParticleAmount == 90);
     CHECK(loaded.value.campfireParticleIntensity == 60);
     CHECK(loaded.value.spectrum3dPalette == 3);
+    CHECK(!loaded.value.artGpu);
+    CHECK(!loaded.value.campfireGpu);
     CHECK(!loaded.value.spectrum3dGpu);
     CHECK(loaded.value.joyDivisionGpu);
     CHECK(std::abs(loaded.value.spectrum3dYaw - (-135.5f)) < 0.01f);

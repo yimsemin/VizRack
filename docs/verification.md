@@ -47,6 +47,27 @@ from 34.1–44.0 (GDI+) to 7.6 (Direct2D) for Classic Cascade and from
 These hidden-window results cover the renderer harness. Driver, refresh rate,
 power, visible FPS and integrated graphics were unrecorded or untested.
 
+### Campfire and Art Visualizer
+
+2026-12-14, same PC and build settings as the spectrum baseline. Default
+palette, overlays enabled. Values are ranges over two runs in milliseconds.
+The Campfire GPU runs were repeated after matching transparent gradient edges.
+
+| View | Pixels | CPU time/frame, GDI+ | CPU time/frame, Direct2D | P95 paint, GDI+ | P95 paint, Direct2D |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Campfire | 1920×1080 | 93.9–94.5 | 4.8–5.9 | 135.9–141.2 | 16.9–17.1 |
+| Phase Orbit | 1920×1080 | 24.0–24.4 | 3.2–3.5 | 26.8–26.9 | 17.2–19.3 |
+| Pulse Matrix | 1920×1080 | 57.5–59.9 | 3.5–3.8 | 66.0–66.8 | 17.2–17.2 |
+| Campfire | 960×540 | 31.1–34.1 | 4.5–4.8 | 33.8–45.1 | 16.9–16.9 |
+| Phase Orbit | 960×540 | 10.1–10.4 | 2.2–2.8 | 11.8–12.8 | 17.2–17.2 |
+| Pulse Matrix | 960×540 | 33.2–35.2 | 3.4–4.0 | 36.9–38.2 | 17.1–17.2 |
+
+Direct2D added about 30–33 MiB of working set. At 960×540 Phase Orbit
+used less CPU but took longer to present. At step 120 without overlays,
+mean absolute RGB error was 0.24 for Campfire and 0.22–0.51 across all
+36 art scene/palette pairs. The same visible-window and hardware checks
+remain outstanding as for the spectrum baseline.
+
 ## Reference track comparison
 
 Verified on 2026-12-10 with the Release x64 build of `82fbd1a` on Windows build

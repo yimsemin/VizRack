@@ -25,7 +25,7 @@ The application intentionally has no generic VST scanner.
 | `builtin::DrawList` | Minimal renderer-neutral primitive and point buffer contract |
 | Built-in `*View` adapters | Win32 input, timers, menus and text overlays |
 | `GdiDrawListRenderer` / `GdiBackBuffer` | GDI+ command translation and size-stable back buffering |
-| `SpectrumGpuRenderer` | Direct2D hardware rendering of spectrum commands with GDI interop for overlays |
+| `DrawListPresenter` / `GpuDrawListRenderer` | Frame pacing, renderer selection, Direct2D hardware drawing and GDI interop for overlays |
 | `VstHost` | VST3 factory, processing, state and editor lifetime |
 | `plugin_catalog` | Stable IDs, matching rules, search locations, labels and official URLs |
 | `core/i18n` | UI string catalog (English/Korean) and language resolution |
@@ -188,8 +188,9 @@ portable settings schema.
 
 ### GPU rendering
 
-The two spectrum views independently save their GPU preference in `spectrum3dGpu`
-and `joyDivisionGpu` (both default to true). Direct2D failure replays the same
+The accelerated views independently save their GPU preferences in `artGpu`,
+`campfireGpu`, `spectrum3dGpu` and `joyDivisionGpu` (default true).
+Direct2D failure replays the same
 frame through GDI+ until GPU retry or reattachment. Rendering targets 30 FPS,
 dropping to 15 FPS after eight consecutive paints above 33 ms and recovering
 after 30 below 25 ms. The audio timer continues at 16 ms.

@@ -56,7 +56,8 @@ to the web adapter.
 | `src/builtin/cumulative_spectrum_engine.*` | Silence gate, cumulative stereo band power, analyzed time, spectrum chart geometry | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/frequency_response.*` | Numeric FR export parsing and interpolation | Filesystem, OS, UI |
 | `src/ui/gdi_draw_list_renderer.*` | Translate shared commands into GDI+ calls | Scene/DSP formulas |
-| `src/ui/spectrum_gpu_renderer.*` | Translate spectrum commands into Direct2D calls | Scene/DSP formulas |
+| `src/ui/gpu_draw_list_renderer.*` | Translate shared commands into Direct2D calls | Scene/DSP formulas |
+| `src/ui/draw_list_presenter.*` | Frame pacing, GPU selection and CPU fallback | Scene/DSP formulas |
 | `src/ui/gdi_back_buffer.*` | Win32 back buffer rebuilt only on resize | Scene/DSP formulas |
 | `src/ui/*_view.*` | Ring input, timers, menus, keyboard, text overlays | Scene duplication |
 
@@ -205,7 +206,7 @@ grow without limit as the window grows or the process runs longer. The heaviest
 current scene is `PULSE MATRIX`, which emits roughly 1,000 shape commands; it is
 tested to stay within the reserved capacity even in a large window.
 
-Compare renderer changes using the [rendering protocol](verification.md#rendering-comparison).
+Compare renderer changes using the [rendering protocol](https://github.com/yimsemin/VizRack/blob/main/docs/verification.md#rendering-comparison).
 
 ## Changing a built-in feature
 

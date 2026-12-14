@@ -1,10 +1,7 @@
 #pragma once
 
-#include "builtin/draw_list.h"
 #include "builtin/spectrum3d_engine.h"
-#include "ui/gdi_back_buffer.h"
-#include "ui/gdi_draw_list_renderer.h"
-#include "ui/spectrum_gpu_renderer.h"
+#include "ui/draw_list_presenter.h"
 
 #include <chrono>
 #include <functional>
@@ -44,7 +41,6 @@ private:
     LRESULT proc(UINT message, WPARAM wParam, LPARAM lParam);
     void updateSamples();
     void paint();
-    bool paintGpu(int width, int height);
     void drawOverlay(HDC dc, float width, float height) const;
     void changePalette(int offset);
     void notifyOptionsChanged();
@@ -57,16 +53,8 @@ private:
     const wchar_t* windowClass_;
     HWND hwnd_{};
     builtin::Spectrum3dEngine engine_;
-    builtin::DrawList drawList_;
-    GdiDrawListRenderer renderer_;
-    GdiBackBuffer backBuffer_;
-    SpectrumGpuRenderer gpuRenderer_;
-    bool preferGpu_{true};
-    bool gpuFailed_{false};
+    DrawListPresenter presenter_;
     std::chrono::steady_clock::time_point lastUpdate_{};
-    std::chrono::steady_clock::time_point nextFrame_{};
-    std::chrono::milliseconds frameInterval_{33};
-    int consecutiveFrames_{};
     OptionsChangedCallback optionsChanged_;
     bool showOverlay_{true};
     bool dragging_{false};

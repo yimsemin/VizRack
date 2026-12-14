@@ -241,14 +241,16 @@ VIZRACK_STR(ArtTagline,     "MOVES WITH THE MUSIC", "음악에 맞춰 움직여�
 VIZRACK_STR(ArtMenuScene,   "Scene", "장면")
 VIZRACK_STR(ArtMenuPalette, "Color palette", "색상 팔레트")
 
+// Shared rendering choices
+VIZRACK_STR(Renderer, "Rendering", "렌더링")
+VIZRACK_STR(RenderGpu, "GPU (default)", "GPU (기본값)")
+VIZRACK_STR(RetryGpu, "Retry GPU", "GPU 다시 시도")
+VIZRACK_STR(RenderCpu, "CPU", "CPU")
+VIZRACK_STR(RenderCpuFallback, "CPU (automatic fallback)", "CPU (자동 전환됨)")
+
 // ── 3D spectrum view ───────────────────────────────────────────────────────
 VIZRACK_STR(Spectrum3dTagline,    "SOUND FLOWING THROUGH TIME", "시간을 타고 흐르는 소리")
 VIZRACK_STR(SpectrumMenuPalette,  "Color palette", "색상 팔레트")
-VIZRACK_STR(SpectrumRenderer, "Rendering", "렌더링")
-VIZRACK_STR(SpectrumGpu, "GPU (default)", "GPU (기본값)")
-VIZRACK_STR(SpectrumRetryGpu, "Retry GPU", "GPU 다시 시도")
-VIZRACK_STR(SpectrumCpu, "CPU", "CPU")
-VIZRACK_STR(SpectrumCpuFallback, "CPU (automatic fallback)", "CPU (자동 전환됨)")
 VIZRACK_STR(SpectrumMenuRotation, "Rotate left-right (Y axis)", "좌우 회전 (Y축)")
 VIZRACK_STR(SpectrumMenuPitch,    "Tilt up-down (X axis)", "상하 기울기 (X축)")
 VIZRACK_STR(SpectrumMenuPerspective, "Perspective (camera distance)", "원근감 (카메라 거리)")

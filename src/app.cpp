@@ -143,7 +143,9 @@ bool App::initialize(std::string& error) {
         });
     artVisualizer_.configure(
         {settings_.artScene, settings_.artPalette},
-        [this](const ArtVisualizerOptions& options) {
+        settings_.artGpu,
+        [this](const ArtVisualizerOptions& options, bool gpu) {
+            settings_.artGpu = gpu;
             settings_.artScene = options.scene;
             settings_.artPalette = options.palette;
             saveSettingsNow();
@@ -155,7 +157,9 @@ bool App::initialize(std::string& error) {
          settings_.campfireStarResponse,
          settings_.campfireParticleAmount,
          settings_.campfireParticleIntensity},
-        [this](const CampfireOptions& options) {
+        settings_.campfireGpu,
+        [this](const CampfireOptions& options, bool gpu) {
+            settings_.campfireGpu = gpu;
             settings_.campfireFlameResponse = options.flameResponse;
             settings_.campfireStarSpeed = options.starSpeed;
             settings_.campfireStarBrightness = options.starBrightness;
