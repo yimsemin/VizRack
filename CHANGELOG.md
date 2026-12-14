@@ -15,13 +15,15 @@ _A cumulative spectrum for listening sessions, cleaner music response in Star Gu
 
 ### Added
 
-- **Rendering.** Art Visualizer, Campfire, Classic Cascade and Joy Division use GPU acceleration by default. Right-click to select CPU rendering per view. If GPU rendering fails, the view switches to CPU automatically.
+- **Rendering.** All built-in visualizers use GPU acceleration by default. Right-click to select CPU rendering per view. If GPU rendering fails, the view switches to CPU automatically.
 
 - **Reference track comparison.** Load a local audio file from the Cumulative Spectrum menu to compare its average frequency balance with your playback. VizRack analyzes the file in the background without playing it.
 - **Cumulative Spectrum.** Average the frequency balance as music plays and compare it with a fixed reference. Hover over a band for its range and dB values. The purple live spectrum can be toggled in the right-click menu. Blue dividers mark the regions in Robert Harley's ten-band guide and Stereophile's bass, midrange, and treble guide. The menu also links to the reference sources.
 - **Headphone FR comparison.** Load measured and target response files or an existing target deviation to see how an earphone or headphone could change the balance of the cumulative spectrum.
 
 ### Fixed
+
+- **Oscilloscope.** The 120 FPS setting now schedules frames every 8.33 ms and GPU rendering can present without waiting for the next display refresh.
 
 - **Built-in overlays.** Text is larger and scales with the display. Captions and spectrum labels fit more cleanly in narrow windows.
 - **Star Guitar.** New rises bring in scenery, and the sky responds more selectively to high frequencies.

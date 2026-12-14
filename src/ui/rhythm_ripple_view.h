@@ -1,9 +1,7 @@
 #pragma once
 
-#include "builtin/draw_list.h"
 #include "builtin/rhythm_ripple_engine.h"
-#include "ui/gdi_back_buffer.h"
-#include "ui/gdi_draw_list_renderer.h"
+#include "ui/draw_list_presenter.h"
 
 #include <chrono>
 #include <functional>
@@ -21,7 +19,7 @@ class StereoFrameRing;
 // click drops one extra ripple at the cursor.
 class RhythmRippleView {
 public:
-    using OptionsChangedCallback = std::function<void(const RhythmRippleOptions&)>;
+    using OptionsChangedCallback = std::function<void(const RhythmRippleOptions&, bool)>;
 
     explicit RhythmRippleView(StereoFrameRing& ring);
     ~RhythmRippleView();
@@ -29,7 +27,7 @@ public:
     RhythmRippleView(const RhythmRippleView&) = delete;
     RhythmRippleView& operator=(const RhythmRippleView&) = delete;
 
-    void configure(RhythmRippleOptions options, OptionsChangedCallback callback);
+    void configure(RhythmRippleOptions options, bool gpu, OptionsChangedCallback callback);
     bool attach(HINSTANCE instance, HWND parent, std::string& error);
     void detach();
     void resize(int width, int height);
@@ -48,9 +46,7 @@ private:
     StereoFrameRing& ring_;
     HWND hwnd_{};
     builtin::RhythmRippleEngine engine_;
-    builtin::DrawList drawList_;
-    GdiDrawListRenderer renderer_;
-    GdiBackBuffer backBuffer_;
+    DrawListPresenter presenter_;
     std::chrono::steady_clock::time_point lastUpdate_{};
     OptionsChangedCallback optionsChanged_;
     bool showOverlay_{true};

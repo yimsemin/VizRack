@@ -31,7 +31,7 @@ bool GpuDrawListRenderer::prepare(HWND window, D2D1_SIZE_U size) {
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
         96.0f, 96.0f, D2D1_RENDER_TARGET_USAGE_GDI_COMPATIBLE);
     return SUCCEEDED(factory_->CreateHwndRenderTarget(
-               properties, D2D1::HwndRenderTargetProperties(window, size), &target_)) &&
+               properties, D2D1::HwndRenderTargetProperties(window, size, options_), &target_)) &&
            SUCCEEDED(target_->CreateSolidColorBrush(D2D1::ColorF(0u), &brush_));
 }
 
@@ -153,10 +153,13 @@ bool GpuDrawListRenderer::draw(const builtin::DrawList& list) {
 }
 
 bool GpuDrawListRenderer::begin(HWND window, UINT width, UINT height,
-                                const builtin::DrawList& list) {
+                                const builtin::DrawList& list, float scale) {
     if (!prepare(window, {width, height})) return false;
     target_->BeginDraw();
-    if (draw(list)) return true;
+    target_->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale));
+    const bool drawn = draw(list);
+    target_->SetTransform(D2D1::Matrix3x2F::Identity());
+    if (drawn) return true;
     target_->EndDraw();
     return false;
 }

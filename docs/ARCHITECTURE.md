@@ -188,12 +188,24 @@ portable settings schema.
 
 ### GPU rendering
 
-The accelerated views independently save their GPU preferences in `artGpu`,
-`campfireGpu`, `spectrum3dGpu` and `joyDivisionGpu` (default true).
-Direct2D failure replays the same
-frame through GDI+ until GPU retry or reattachment. Rendering targets 30 FPS,
-dropping to 15 FPS after eight consecutive paints above 33 ms and recovering
-after 30 below 25 ms. The audio timer continues at 16 ms.
+All built-ins use `DrawListPresenter`. Each saves its GPU preference in
+`artGpu`, `campfireGpu`, `spectrum3dGpu`, `joyDivisionGpu`, `starGuitarGpu`,
+`rhythmRippleGpu`, `oscilloscopeGpu` or `cumulativeSpectrumGpu` (default true).
+Direct2D failure replays the same frame through GDI+ until GPU retry or
+reattachment. Both paths apply the same DPI scale to the cumulative spectrum
+plot, with readouts and hover labels drawn separately from optional captions.
+
+Art, Campfire and both cascade views target 30 FPS, dropping to 15 after
+eight consecutive paints above 33 ms and recovering after 30 below 25 ms.
+Their audio timer continues at 16 ms. Star Guitar and Rhythm Ripple invalidate
+on their 16 ms timers. Cumulative Spectrum checks for new data every 50 ms.
+
+Oscilloscope waveform and history share a renderer and FPS selection.
+Direct2D uses immediate presentation. At 120 FPS a pacing thread posts
+at most one pending refresh to the UI thread every 8.33 ms, bypassing the
+10 ms minimum of SetTimer. The UI thread reads audio and paints. Changing
+rates or destroying the window stops and joins the thread. The other three
+rates use window timers. See [frame-rate verification](https://github.com/yimsemin/VizRack/blob/main/docs/verification.md#oscilloscope-frame-rate).
 
 ### Spectrum views
 

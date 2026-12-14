@@ -22,6 +22,10 @@ struct Settings {
     int oscilloscopeScalePercent{70};
     int oscilloscopeSmoothing{1};
     bool oscilloscopeHistoryMode{false};
+    bool oscilloscopeGpu{true};
+    bool starGuitarGpu{true};
+    bool rhythmRippleGpu{true};
+    bool cumulativeSpectrumGpu{true};
     bool artGpu{true};
     bool campfireGpu{true};
     int artScene{0};

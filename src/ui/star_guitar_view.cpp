@@ -52,7 +52,8 @@ StarGuitarView::~StarGuitarView() {
     detach();
 }
 
-void StarGuitarView::configure(StarGuitarOptions options, OptionsChangedCallback callback) {
+void StarGuitarView::configure(StarGuitarOptions options, bool gpu, OptionsChangedCallback callback) {
+    presenter_.setGpu(gpu);
     engine_.setOptions(options);
     optionsChanged_ = std::move(callback);
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
@@ -60,7 +61,7 @@ void StarGuitarView::configure(StarGuitarOptions options, OptionsChangedCallback
 
 bool StarGuitarView::attach(HINSTANCE instance, HWND parent, std::string& error) {
     if (active()) return true;
-    if (!renderer_.available()) {
+    if (!presenter_.available()) {
         error = "Failed to initialize built-in star guitar graphics.";
         return false;
     }
@@ -103,7 +104,7 @@ void StarGuitarView::detach() {
         DestroyWindow(hwnd_);
         hwnd_ = nullptr;
     }
-    backBuffer_.reset();
+    presenter_.reset();
     engine_.reset();
     lastUpdate_ = {};
 }
@@ -150,27 +151,13 @@ void StarGuitarView::drawOverlay(HDC dc, float width, float height) const {
 }
 
 void StarGuitarView::paint() {
-    PAINTSTRUCT paint{};
-    HDC target = BeginPaint(hwnd_, &paint);
-    RECT client{};
-    GetClientRect(hwnd_, &client);
-    const int width = client.right;
-    const int height = client.bottom;
-    if (width <= 0 || height <= 0) {
-        EndPaint(hwnd_, &paint);
-        return;
-    }
-    const bool buffered = backBuffer_.ensure(target, width, height);
-    HDC dc = buffered ? backBuffer_.dc() : target;
-    engine_.buildFrame(static_cast<float>(width), static_cast<float>(height), drawList_);
-    renderer_.render(dc, drawList_);
-    if (showOverlay_) drawOverlay(dc, static_cast<float>(width), static_cast<float>(height));
-    if (buffered) backBuffer_.present(target, width, height);
-    EndPaint(hwnd_, &paint);
+    presenter_.paint(hwnd_, engine_, showOverlay_, [this](HDC dc, float width, float height) {
+        drawOverlay(dc, width, height);
+    });
 }
 
 void StarGuitarView::notifyOptionsChanged() {
-    if (optionsChanged_) optionsChanged_(engine_.options());
+    if (optionsChanged_) optionsChanged_(engine_.options(), presenter_.prefersGpu());
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -206,6 +193,7 @@ void StarGuitarView::showOptionsMenu(POINT point) {
                     options.trebleSensitivity);
     appendValueMenu(menu, airLabel.c_str(), kAirSensitivityCommand, options.airSensitivity);
 
+    presenter_.appendMenu(menu);
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y,
                                         0, hwnd_, nullptr);
     auto updated = options;
@@ -219,6 +207,10 @@ void StarGuitarView::showOptionsMenu(POINT point) {
     changed = applyValue(kTrebleSensitivityCommand, updated.trebleSensitivity) || changed;
     changed = applyValue(kAirSensitivityCommand, updated.airSensitivity) || changed;
     DestroyMenu(menu);
+    if (presenter_.select(command)) {
+        notifyOptionsChanged();
+        return;
+    }
     if (changed) {
         engine_.setOptions(updated);
         notifyOptionsChanged();

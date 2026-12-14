@@ -215,6 +215,10 @@ SettingsLoadResult loadSettings(const std::filesystem::path& path) {
     if (auto value = readInt(json, "rhythmRippleSyncDelayMs")) {
         result.value.rhythmRippleSyncDelayMs = std::clamp(*value, 0, 300);
     }
+    if (auto value = readBool(json, "oscilloscopeGpu")) result.value.oscilloscopeGpu = *value;
+    if (auto value = readBool(json, "starGuitarGpu")) result.value.starGuitarGpu = *value;
+    if (auto value = readBool(json, "rhythmRippleGpu")) result.value.rhythmRippleGpu = *value;
+    if (auto value = readBool(json, "cumulativeSpectrumGpu")) result.value.cumulativeSpectrumGpu = *value;
     if (auto value = readBool(json, "artGpu")) result.value.artGpu = *value;
     if (auto value = readBool(json, "campfireGpu")) result.value.campfireGpu = *value;
     if (auto value = readBool(json, "spectrum3dGpu")) result.value.spectrum3dGpu = *value;
@@ -311,6 +315,10 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings, s
            << std::clamp(settings.rhythmRippleSensitivity, 0, 100) << ",\n"
            << "  \"rhythmRippleSyncDelayMs\": "
            << std::clamp(settings.rhythmRippleSyncDelayMs, 0, 300) << ",\n"
+           << "  \"oscilloscopeGpu\": " << (settings.oscilloscopeGpu ? "true" : "false") << ",\n"
+           << "  \"starGuitarGpu\": " << (settings.starGuitarGpu ? "true" : "false") << ",\n"
+           << "  \"rhythmRippleGpu\": " << (settings.rhythmRippleGpu ? "true" : "false") << ",\n"
+           << "  \"cumulativeSpectrumGpu\": " << (settings.cumulativeSpectrumGpu ? "true" : "false") << ",\n"
            << "  \"artGpu\": " << (settings.artGpu ? "true" : "false") << ",\n"
            << "  \"campfireGpu\": " << (settings.campfireGpu ? "true" : "false") << ",\n"
            << "  \"spectrum3dGpu\": " << (settings.spectrum3dGpu ? "true" : "false") << ",\n"

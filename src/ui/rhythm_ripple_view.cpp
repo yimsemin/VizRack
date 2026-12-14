@@ -62,7 +62,8 @@ RhythmRippleView::~RhythmRippleView() {
     detach();
 }
 
-void RhythmRippleView::configure(RhythmRippleOptions options, OptionsChangedCallback callback) {
+void RhythmRippleView::configure(RhythmRippleOptions options, bool gpu, OptionsChangedCallback callback) {
+    presenter_.setGpu(gpu);
     engine_.setOptions(options);
     optionsChanged_ = std::move(callback);
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
@@ -70,7 +71,7 @@ void RhythmRippleView::configure(RhythmRippleOptions options, OptionsChangedCall
 
 bool RhythmRippleView::attach(HINSTANCE instance, HWND parent, std::string& error) {
     if (active()) return true;
-    if (!renderer_.available()) {
+    if (!presenter_.available()) {
         error = "Failed to initialize built-in rhythm ripple graphics.";
         return false;
     }
@@ -113,7 +114,7 @@ void RhythmRippleView::detach() {
         DestroyWindow(hwnd_);
         hwnd_ = nullptr;
     }
-    backBuffer_.reset();
+    presenter_.reset();
     engine_.reset();
     lastUpdate_ = {};
 }
@@ -157,27 +158,13 @@ void RhythmRippleView::drawOverlay(HDC dc, float width, float height) const {
 }
 
 void RhythmRippleView::paint() {
-    PAINTSTRUCT paint{};
-    HDC target = BeginPaint(hwnd_, &paint);
-    RECT client{};
-    GetClientRect(hwnd_, &client);
-    const int width = client.right;
-    const int height = client.bottom;
-    if (width <= 0 || height <= 0) {
-        EndPaint(hwnd_, &paint);
-        return;
-    }
-    const bool buffered = backBuffer_.ensure(target, width, height);
-    HDC dc = buffered ? backBuffer_.dc() : target;
-    engine_.buildFrame(static_cast<float>(width), static_cast<float>(height), drawList_);
-    renderer_.render(dc, drawList_);
-    if (showOverlay_) drawOverlay(dc, static_cast<float>(width), static_cast<float>(height));
-    if (buffered) backBuffer_.present(target, width, height);
-    EndPaint(hwnd_, &paint);
+    presenter_.paint(hwnd_, engine_, showOverlay_, [this](HDC dc, float width, float height) {
+        drawOverlay(dc, width, height);
+    });
 }
 
 void RhythmRippleView::notifyOptionsChanged() {
-    if (optionsChanged_) optionsChanged_(engine_.options());
+    if (optionsChanged_) optionsChanged_(engine_.options(), presenter_.prefersGpu());
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -194,6 +181,7 @@ void RhythmRippleView::showOptionsMenu(POINT point) {
     appendSyncDelayMenu(menu, trw(Str::RhythmRippleMenuSyncDelay).c_str(), kSyncDelayCommand,
                         options.syncDelayMs);
 
+    presenter_.appendMenu(menu);
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y,
                                         0, hwnd_, nullptr);
     auto updated = options;
@@ -207,6 +195,10 @@ void RhythmRippleView::showOptionsMenu(POINT point) {
         changed = true;
     }
     DestroyMenu(menu);
+    if (presenter_.select(command)) {
+        notifyOptionsChanged();
+        return;
+    }
     if (changed) {
         engine_.setOptions(updated);
         notifyOptionsChanged();

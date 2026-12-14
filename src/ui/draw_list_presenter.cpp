@@ -13,7 +13,7 @@ constexpr UINT kCpuCommand = 911;
 } // namespace
 
 void DrawListPresenter::reset() {
-    gpu_ = {};
+    gpu_ = GpuDrawListRenderer(options_);
     gpuFailed_ = false;
     backBuffer_.reset();
     nextFrame_ = {};
@@ -61,21 +61,21 @@ void DrawListPresenter::record(std::chrono::steady_clock::duration duration) {
 }
 
 void DrawListPresenter::present(HWND window, HDC target, int width, int height,
-                                bool showOverlay, const Overlay& overlay) {
-    const float w = static_cast<float>(width);
-    const float h = static_cast<float>(height);
+                                float scale, bool showOverlay, const Overlay& overlay) {
+    const float w = width / scale;
+    const float h = height / scale;
     if (usingGpu()) {
-        if (gpu_.begin(window, width, height, list_)) {
+        if (gpu_.begin(window, width, height, list_, scale)) {
             HDC dc = showOverlay ? gpu_.beginOverlay() : nullptr;
             if (dc) overlay(dc, w, h);
             if (gpu_.end() && (!showOverlay || dc)) return;
         }
-        gpu_ = {};
+        gpu_ = GpuDrawListRenderer(options_);
         gpuFailed_ = true;
     }
     const bool buffered = backBuffer_.ensure(target, width, height);
     HDC dc = buffered ? backBuffer_.dc() : target;
-    cpu_.render(dc, list_);
+    cpu_.render(dc, list_, scale);
     if (showOverlay) overlay(dc, w, h);
     if (buffered) backBuffer_.present(target, width, height);
 }

@@ -131,10 +131,16 @@ bool App::initialize(std::string& error) {
     if (!findPluginDefinition(settings_.selectedPluginId)) {
         settings_.selectedPluginId = pluginCatalog().front().id;
     }
+    cumulativeSpectrum_.configure(settings_.cumulativeSpectrumGpu, [this](bool gpu) {
+        settings_.cumulativeSpectrumGpu = gpu;
+        saveSettingsNow();
+    });
     oscilloscope_.configure(
         {settings_.oscilloscopeFps, settings_.oscilloscopeScalePercent,
          settings_.oscilloscopeSmoothing, settings_.oscilloscopeHistoryMode},
-        [this](const OscilloscopeOptions& options) {
+        settings_.oscilloscopeGpu,
+        [this](const OscilloscopeOptions& options, bool gpu) {
+            settings_.oscilloscopeGpu = gpu;
             settings_.oscilloscopeFps = options.fps;
             settings_.oscilloscopeScalePercent = options.scalePercent;
             settings_.oscilloscopeSmoothing = options.smoothing;
@@ -171,7 +177,9 @@ bool App::initialize(std::string& error) {
     starGuitar_.configure(
         {settings_.starGuitarLowSensitivity, settings_.starGuitarMidSensitivity,
          settings_.starGuitarTrebleSensitivity, settings_.starGuitarAirSensitivity},
-        [this](const StarGuitarOptions& options) {
+        settings_.starGuitarGpu,
+        [this](const StarGuitarOptions& options, bool gpu) {
+            settings_.starGuitarGpu = gpu;
             settings_.starGuitarLowSensitivity = options.lowSensitivity;
             settings_.starGuitarMidSensitivity = options.midSensitivity;
             settings_.starGuitarTrebleSensitivity = options.trebleSensitivity;
@@ -180,7 +188,9 @@ bool App::initialize(std::string& error) {
         });
     rhythmRipple_.configure(
         {settings_.rhythmRippleSensitivity, settings_.rhythmRippleSyncDelayMs},
-        [this](const RhythmRippleOptions& options) {
+        settings_.rhythmRippleGpu,
+        [this](const RhythmRippleOptions& options, bool gpu) {
+            settings_.rhythmRippleGpu = gpu;
             settings_.rhythmRippleSensitivity = options.sensitivity;
             settings_.rhythmRippleSyncDelayMs = options.syncDelayMs;
             saveSettingsNow();

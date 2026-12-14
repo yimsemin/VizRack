@@ -37,10 +37,14 @@ keeps going even after you close VizRack.
   metering screen you prefer
 - **Window settings for listening** — always on top, hidden border and opacity
 
-Art Visualizer, Campfire, Classic Cascade and Joy Division use the GPU by default.
+All built-in visualizers use the GPU by default.
 Right-click a view and open **Rendering** to select CPU or GPU. Each view saves
 its own choice. If GPU rendering fails, the view switches to CPU and offers
 **Retry GPU**.
+
+The oscilloscope shares one rendering choice between waveform and history.
+Its frame rate is a target. Seeing 120 distinct frames per second requires
+a display running at 120 Hz or higher and enough rendering capacity.
 
 ## Getting started
 

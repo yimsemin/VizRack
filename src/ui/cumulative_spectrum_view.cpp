@@ -143,9 +143,14 @@ CumulativeSpectrumView::~CumulativeSpectrumView() {
     detach();
 }
 
+void CumulativeSpectrumView::configure(bool gpu, std::function<void(bool)> changed) {
+    presenter_.setGpu(gpu);
+    rendererChanged_ = std::move(changed);
+}
+
 bool CumulativeSpectrumView::attach(HINSTANCE instance, HWND parent, std::string& error) {
     if (active()) return true;
-    if (!renderer_.available()) {
+    if (!presenter_.available()) {
         error = "Failed to initialize built-in cumulative spectrum graphics.";
         return false;
     }
@@ -193,7 +198,7 @@ void CumulativeSpectrumView::detach() {
         KillTimer(hwnd_, kRefreshTimer);
         DestroyWindow(hwnd_);
     }
-    backBuffer_.reset();
+    presenter_.reset();
     engine_.reset();
     hoverPoint_.reset();
     lastBatchAt_.reset();
@@ -458,26 +463,17 @@ void CumulativeSpectrumView::drawBandDetails(
 }
 
 void CumulativeSpectrumView::paint() {
-    PAINTSTRUCT paint{};
-    HDC target = BeginPaint(hwnd_, &paint);
-    RECT client{};
-    GetClientRect(hwnd_, &client);
-    const int width = client.right;
-    const int height = client.bottom;
-    if (width > 0 && height > 0) {
-        const bool buffered = backBuffer_.ensure(target, width, height);
-        HDC dc = buffered ? backBuffer_.dc() : target;
-        const float scale = overlayScale(hwnd_);
-        const float logicalWidth = static_cast<float>(width) / scale;
-        const float logicalHeight = static_cast<float>(height) / scale;
-        const auto plot = engine_.buildFrame(logicalWidth, logicalHeight, drawList_);
-        renderer_.render(dc, drawList_, scale);
-        drawReadout(dc, plot, logicalWidth);
-        if (showOverlay_) drawOverlay(dc, logicalWidth);
-        drawBandDetails(dc, plot, logicalWidth, logicalHeight);
-        if (buffered) backBuffer_.present(target, width, height);
-    }
-    EndPaint(hwnd_, &paint);
+    builtin::CumulativeSpectrumEngine::Plot plot{};
+    // Axis labels and hover details remain visible even with captions hidden.
+    presenter_.paintFrame(hwnd_, overlayScale(hwnd_), true,
+        [&](HDC dc, float width, float height) {
+            drawReadout(dc, plot, width);
+            if (showOverlay_) drawOverlay(dc, width);
+            drawBandDetails(dc, plot, width, height);
+        },
+        [&](float width, float height, builtin::DrawList& list) {
+            plot = engine_.buildFrame(width, height, list);
+        });
 }
 
 void CumulativeSpectrumView::selectReference(Reference reference) {
@@ -608,11 +604,14 @@ void CumulativeSpectrumView::showOptionsMenu(POINT point) {
     }
     appendSourceGroup(menu, Str::CumulativeSpectrumGuideMenu, kGuides,
                       kGuideBase, kGuideSourceBase, static_cast<UINT>(engine_.regionGuide()));
+    presenter_.appendMenu(menu);
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y,
                                         0, hwnd_, nullptr);
     DestroyMenu(menu);
     if (!hwnd_) return;
-    if (command == kPauseCommand) {
+    if (presenter_.select(command)) {
+        if (rendererChanged_) rendererChanged_(presenter_.prefersGpu());
+    } else if (command == kPauseCommand) {
         updateSamples();
         engine_.setPaused(!engine_.paused());
     } else if (command == kResetCommand) {

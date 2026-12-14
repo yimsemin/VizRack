@@ -68,6 +68,53 @@ mean absolute RGB error was 0.24 for Campfire and 0.22–0.51 across all
 36 art scene/palette pairs. The same visible-window and hardware checks
 remain outstanding as for the spectrum baseline.
 
+## Oscilloscope frame rate
+
+Use the real Win32 message loop and the view's own timer for this check.
+The renderer microbenchmark above deliberately bypasses both.
+
+1. Attach the Release x64 oscilloscope view to a 1920×1080 client with
+   GPU selected, captions on, scale 70 and smoothing 1. Set 120 FPS.
+2. Feed 400 stereo samples per tick at 48 kHz via the ring. For time t in
+   seconds use the following fixture, starting at t = 0.
+
+   ```text
+   L = 0.1*sin(440*t) + 0.04*sin(2000*t + 600*sin(3*t)) + 0.01*sin(12000*t + 2000*sin(4*t))
+   R = 0.15*sin(700*t)
+   ```
+
+3. After one second of warm-up, count completed WM_PAINT callbacks over
+   60 seconds using a steady clock. Verify the GPU stayed active. Record
+   refresh requests separately from completed paints and divide the latter
+   by actual elapsed time. Repeat in history mode. Switch to CPU, resize,
+   toggle captions, switch 120 → 30 → 120 and detach. Confirm the pacing
+   thread stops at 30 FPS and on teardown.
+4. Record display refresh and window visibility. Off-screen paints measure
+   application throughput. Check distinct displayed frames separately using
+   presentation tracing on a visible, unoccluded 120 Hz or faster display.
+
+On 2026-12-14, Windows build 26300, i7-13700KF and RTX 4060, the off-screen
+1080p test on a 60 Hz desktop produced these results with captions enabled.
+
+| Mode | Refresh requests | Completed paints | Paints/s |
+| --- | ---: | ---: | ---: |
+| Waveform | 7,197 | 7,197 | 119.94 |
+| History | 7,198 | 7,198 | 119.96 |
+
+Early six-second runs on the development build varied (58.16 waveform,
+108.90 history at 1080p). Ten-second repeats reached 120.01 and 120.00.
+The table uses the final code and the full 60-second interval. Physical
+120 Hz presentation remains [pending](ROADMAP.md#pending-verification).
+
+### Renderer coverage
+
+On 2026-12-14 the Release application opened and exited with default GPU
+and explicit CPU settings in Oscilloscope, Rhythm Ripple, Star Guitar and
+Cumulative Spectrum. The 960×540 image comparison without captions gave
+mean absolute RGB differences of 0.86 and 0.18 for waveform and history,
+0.15 for Rhythm Ripple, 0.18 for Star Guitar and 1.30 for Cumulative Spectrum
+(1.41 with the plot scaled to 150%).
+
 ## Reference track comparison
 
 Verified on 2026-12-10 with the Release x64 build of `82fbd1a` on Windows build

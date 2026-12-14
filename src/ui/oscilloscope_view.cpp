@@ -15,6 +15,7 @@ namespace vizrack {
 namespace {
 
 constexpr wchar_t kWindowClass[] = L"VizRack.Oscilloscope";
+constexpr UINT kFastFrame = WM_APP + 1;
 constexpr UINT_PTR kRefreshTimer = 0x4f53;
 constexpr UINT kModeWaveform = 100;
 constexpr UINT kModeHistory = 101;
@@ -30,7 +31,7 @@ constexpr UINT kFps60 = 460;
 constexpr UINT kFps120 = 4120;
 
 int timerInterval(int fps) {
-    return fps == 15 ? 67 : (fps == 30 ? 33 : (fps == 120 ? 8 : 16));
+    return fps == 15 ? 67 : (fps == 30 ? 33 : 16);
 }
 
 void checkMenu(HMENU menu, UINT command, bool checked) {
@@ -45,8 +46,8 @@ OscilloscopeView::~OscilloscopeView() {
     detach();
 }
 
-void OscilloscopeView::configure(OscilloscopeOptions options,
-                                  OptionsChangedCallback callback) {
+void OscilloscopeView::configure(OscilloscopeOptions options, bool gpu, OptionsChangedCallback callback) {
+    presenter_.setGpu(gpu);
     engine_.setOptions(options);
     optionsChanged_ = std::move(callback);
     applyTimer();
@@ -54,7 +55,7 @@ void OscilloscopeView::configure(OscilloscopeOptions options,
 
 bool OscilloscopeView::attach(HINSTANCE instance, HWND parent, std::string& error) {
     if (active()) return true;
-    if (!renderer_.available()) {
+    if (!presenter_.available()) {
         error = "Failed to initialize built-in oscilloscope graphics.";
         return false;
     }
@@ -80,12 +81,8 @@ bool OscilloscopeView::attach(HINSTANCE instance, HWND parent, std::string& erro
                 formatWindowsError(GetLastError());
         return false;
     }
-    if (engine_.options().fps == 120) {
-        highResTimer_ = timeBeginPeriod(1) == TIMERR_NOERROR;
-    }
-    if (!SetTimer(hwnd_, kRefreshTimer, timerInterval(engine_.options().fps), nullptr)) {
+    if (!applyTimer()) {
         error = "Failed to start the built-in oscilloscope refresh timer.";
-        if (highResTimer_) { timeEndPeriod(1); highResTimer_ = false; }
         DestroyWindow(hwnd_);
         hwnd_ = nullptr;
         return false;
@@ -95,12 +92,11 @@ bool OscilloscopeView::attach(HINSTANCE instance, HWND parent, std::string& erro
 
 void OscilloscopeView::detach() {
     if (hwnd_) {
-        KillTimer(hwnd_, kRefreshTimer);
+        stopTimer();
         DestroyWindow(hwnd_);
         hwnd_ = nullptr;
     }
-    if (highResTimer_) { timeEndPeriod(1); highResTimer_ = false; }
-    backBuffer_.reset();
+    presenter_.reset();
     engine_.reset();
 }
 
@@ -120,15 +116,41 @@ void OscilloscopeView::setShowOverlay(bool show) {
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-void OscilloscopeView::applyTimer() {
-    if (!hwnd_) return;
-    KillTimer(hwnd_, kRefreshTimer);
-    const bool wantHighRes = engine_.options().fps == 120;
-    if (wantHighRes != highResTimer_) {
-        if (highResTimer_) timeEndPeriod(1);
-        highResTimer_ = wantHighRes && timeBeginPeriod(1) == TIMERR_NOERROR;
+void OscilloscopeView::stopTimer() {
+    if (hwnd_) KillTimer(hwnd_, kRefreshTimer);
+    fastTimer_ = {};
+    framePending_ = false;
+}
+
+bool OscilloscopeView::applyTimer() {
+    if (!hwnd_) return true;
+    stopTimer();
+    const int fps = engine_.options().fps;
+    if (fps != 120) return SetTimer(hwnd_, kRefreshTimer, timerInterval(fps), nullptr) != 0;
+
+    // SetTimer clamps intervals below 10 ms. Only the UI thread consumes audio and paints.
+    try {
+        fastTimer_ = std::jthread([this, window = hwnd_](std::stop_token stop) {
+            using Clock = std::chrono::steady_clock;
+            constexpr auto period = std::chrono::nanoseconds(1'000'000'000 / 120);
+            const bool precise = timeBeginPeriod(1) == TIMERR_NOERROR;
+            auto next = Clock::now();
+            while (!stop.stop_requested()) {
+                next += period;
+                std::this_thread::sleep_until(next);
+                if (stop.stop_requested()) break;
+                if (!framePending_.exchange(true) && !PostMessageW(window, kFastFrame, 0, 0)) {
+                    framePending_ = false;
+                }
+                const auto now = Clock::now();
+                if (now - next >= period) next = now;
+            }
+            if (precise) timeEndPeriod(1);
+        });
+        return true;
+    } catch (const std::system_error&) {
+        return SetTimer(hwnd_, kRefreshTimer, USER_TIMER_MINIMUM, nullptr) != 0;
     }
-    SetTimer(hwnd_, kRefreshTimer, timerInterval(engine_.options().fps), nullptr);
 }
 
 void OscilloscopeView::updateSamples() {
@@ -140,11 +162,11 @@ void OscilloscopeView::updateSamples() {
     InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-void OscilloscopeView::drawOverlay(HDC dc, const RECT& client) const {
+void OscilloscopeView::drawOverlay(HDC dc, float width, float height) const {
     const auto info = engine_.frameInfo();
     const float scale = overlayScale(hwnd_);
-    const float width = static_cast<float>(client.right) / scale;
-    const float height = static_cast<float>(client.bottom) / scale;
+    width /= scale;
+    height /= scale;
     Gdiplus::Graphics graphics(dc);
     scaleOverlay(graphics, scale);
     Gdiplus::Font titleFont = overlayTitleFont();
@@ -178,27 +200,13 @@ void OscilloscopeView::drawOverlay(HDC dc, const RECT& client) const {
 }
 
 void OscilloscopeView::paint() {
-    PAINTSTRUCT paint{};
-    HDC target = BeginPaint(hwnd_, &paint);
-    RECT client{};
-    GetClientRect(hwnd_, &client);
-    const int width = client.right;
-    const int height = client.bottom;
-    if (width <= 0 || height <= 0) {
-        EndPaint(hwnd_, &paint);
-        return;
-    }
-    const bool buffered = backBuffer_.ensure(target, width, height);
-    HDC dc = buffered ? backBuffer_.dc() : target;
-    engine_.buildFrame(static_cast<float>(width), static_cast<float>(height), drawList_);
-    renderer_.render(dc, drawList_);
-    if (showOverlay_) drawOverlay(dc, client);
-    if (buffered) backBuffer_.present(target, width, height);
-    EndPaint(hwnd_, &paint);
+    presenter_.paint(hwnd_, engine_, showOverlay_, [this](HDC dc, float width, float height) {
+        drawOverlay(dc, width, height);
+    });
 }
 
 void OscilloscopeView::notifyOptionsChanged() {
-    if (optionsChanged_) optionsChanged_(engine_.options());
+    if (optionsChanged_) optionsChanged_(engine_.options(), presenter_.prefersGpu());
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -238,6 +246,7 @@ void OscilloscopeView::showOptionsMenu(POINT point) {
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(smoothing),
                 trw(Str::ScopeMenuLineStability).c_str());
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(fps), trw(Str::ScopeMenuFrameRate).c_str());
+    presenter_.appendMenu(menu);
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
                                         point.x, point.y, 0, hwnd_, nullptr);
     if (command == kModeWaveform || command == kModeHistory) {
@@ -256,6 +265,10 @@ void OscilloscopeView::showOptionsMenu(POINT point) {
                       (command == kFps30 ? 30 : (command == kFps120 ? 120 : 60));
     }
     DestroyMenu(menu);
+    if (presenter_.select(command)) {
+        notifyOptionsChanged();
+        return;
+    }
     if (command) {
         engine_.setOptions(options);
         if (fpsChanged) applyTimer();
@@ -278,6 +291,14 @@ LRESULT CALLBACK OscilloscopeView::windowProc(HWND hwnd, UINT message, WPARAM wP
 
 LRESULT OscilloscopeView::proc(UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
+        case kFastFrame:
+            // Posted frames take priority over input. Yield a tick if a slow paint backed up input.
+            if (framePending_.exchange(false) && !HIWORD(GetQueueStatus(QS_INPUT)) &&
+                !IsIconic(GetAncestor(hwnd_, GA_ROOT))) {
+                updateSamples();
+                UpdateWindow(hwnd_);
+            }
+            return 0;
         case WM_TIMER:
             if (wParam == kRefreshTimer) { updateSamples(); return 0; }
             break;
@@ -290,6 +311,7 @@ LRESULT OscilloscopeView::proc(UINT message, WPARAM wParam, LPARAM lParam) {
             if (isInBorderlessDragStrip(hwnd_, lParam)) return HTTRANSPARENT;
             break;
         case WM_NCDESTROY: {
+            stopTimer();
             const HWND destroyed = hwnd_;
             SetWindowLongPtrW(destroyed, GWLP_USERDATA, 0);
             hwnd_ = nullptr;

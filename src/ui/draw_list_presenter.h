@@ -11,6 +11,8 @@ namespace vizrack {
 
 class DrawListPresenter {
 public:
+    explicit DrawListPresenter(D2D1_PRESENT_OPTIONS options = D2D1_PRESENT_OPTIONS_NONE)
+        : options_(options), gpu_(options) {}
     bool available() const noexcept { return cpu_.available(); }
     bool prefersGpu() const noexcept { return preferGpu_; }
     bool usingGpu() const noexcept { return preferGpu_ && !gpuFailed_; }
@@ -23,14 +25,22 @@ public:
     using Overlay = std::function<void(HDC, float, float)>;
     template<class Engine>
     void paint(HWND window, Engine& engine, bool showOverlay, const Overlay& overlay) {
+        paintFrame(window, 1.0f, showOverlay, overlay,
+                   [&](float width, float height, builtin::DrawList& list) {
+                       engine.buildFrame(width, height, list);
+                   });
+    }
+
+    template<class Build>
+    void paintFrame(HWND window, float scale, bool showOverlay, const Overlay& overlay, Build build) {
         PAINTSTRUCT paintInfo{};
         HDC target = BeginPaint(window, &paintInfo);
         RECT client{};
         GetClientRect(window, &client);
         if (client.right > 0 && client.bottom > 0) {
             const auto start = std::chrono::steady_clock::now();
-            engine.buildFrame(static_cast<float>(client.right), static_cast<float>(client.bottom), list_);
-            present(window, target, client.right, client.bottom, showOverlay, overlay);
+            build(client.right / scale, client.bottom / scale, list_);
+            present(window, target, client.right, client.bottom, scale, showOverlay, overlay);
             record(std::chrono::steady_clock::now() - start);
         }
         EndPaint(window, &paintInfo);
@@ -38,12 +48,13 @@ public:
 
 private:
     void record(std::chrono::steady_clock::duration duration);
-    void present(HWND window, HDC target, int width, int height, bool showOverlay,
+    void present(HWND window, HDC target, int width, int height, float scale, bool showOverlay,
                  const Overlay& overlay);
 
     builtin::DrawList list_;
     GdiDrawListRenderer cpu_;
     GdiBackBuffer backBuffer_;
+    D2D1_PRESENT_OPTIONS options_;
     GpuDrawListRenderer gpu_;
     bool preferGpu_{true};
     bool gpuFailed_{false};

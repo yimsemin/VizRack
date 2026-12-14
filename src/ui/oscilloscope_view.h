@@ -1,11 +1,11 @@
 #pragma once
 
-#include "builtin/draw_list.h"
 #include "builtin/oscilloscope_engine.h"
-#include "ui/gdi_back_buffer.h"
-#include "ui/gdi_draw_list_renderer.h"
+#include "ui/draw_list_presenter.h"
 
+#include <atomic>
 #include <functional>
+#include <thread>
 #include <string>
 
 #include <windows.h>
@@ -16,7 +16,7 @@ class StereoFrameRing;
 
 class OscilloscopeView {
 public:
-    using OptionsChangedCallback = std::function<void(const OscilloscopeOptions&)>;
+    using OptionsChangedCallback = std::function<void(const OscilloscopeOptions&, bool)>;
 
     explicit OscilloscopeView(StereoFrameRing& ring);
     ~OscilloscopeView();
@@ -24,7 +24,7 @@ public:
     OscilloscopeView(const OscilloscopeView&) = delete;
     OscilloscopeView& operator=(const OscilloscopeView&) = delete;
 
-    void configure(OscilloscopeOptions options, OptionsChangedCallback callback);
+    void configure(OscilloscopeOptions options, bool gpu, OptionsChangedCallback callback);
     bool attach(HINSTANCE instance, HWND parent, std::string& error);
     void detach();
     void resize(int width, int height);
@@ -37,20 +37,20 @@ private:
     LRESULT proc(UINT message, WPARAM wParam, LPARAM lParam);
     void updateSamples();
     void paint();
-    void drawOverlay(HDC dc, const RECT& client) const;
+    void drawOverlay(HDC dc, float width, float height) const;
     void showOptionsMenu(POINT screenPoint);
-    void applyTimer();
+    bool applyTimer();
+    void stopTimer();
     void notifyOptionsChanged();
 
     StereoFrameRing& ring_;
     HWND hwnd_{};
     builtin::OscilloscopeEngine engine_;
-    builtin::DrawList drawList_;
-    GdiDrawListRenderer renderer_;
-    GdiBackBuffer backBuffer_;
+    DrawListPresenter presenter_{D2D1_PRESENT_OPTIONS_IMMEDIATELY};
     OptionsChangedCallback optionsChanged_;
     bool showOverlay_{true};
-    bool highResTimer_{};
+    std::atomic<bool> framePending_{false};
+    std::jthread fastTimer_;
 };
 
 } // namespace vizrack
