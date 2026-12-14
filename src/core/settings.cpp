@@ -215,6 +215,8 @@ SettingsLoadResult loadSettings(const std::filesystem::path& path) {
     if (auto value = readInt(json, "rhythmRippleSyncDelayMs")) {
         result.value.rhythmRippleSyncDelayMs = std::clamp(*value, 0, 300);
     }
+    if (auto value = readBool(json, "spectrum3dGpu")) result.value.spectrum3dGpu = *value;
+    if (auto value = readBool(json, "joyDivisionGpu")) result.value.joyDivisionGpu = *value;
     if (auto value = readInt(json, "spectrum3dPalette")) {
         result.value.spectrum3dPalette = std::clamp(*value, 0, 5);
     }
@@ -307,6 +309,8 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings, s
            << std::clamp(settings.rhythmRippleSensitivity, 0, 100) << ",\n"
            << "  \"rhythmRippleSyncDelayMs\": "
            << std::clamp(settings.rhythmRippleSyncDelayMs, 0, 300) << ",\n"
+           << "  \"spectrum3dGpu\": " << (settings.spectrum3dGpu ? "true" : "false") << ",\n"
+           << "  \"joyDivisionGpu\": " << (settings.joyDivisionGpu ? "true" : "false") << ",\n"
            << "  \"spectrum3dPalette\": " << std::clamp(settings.spectrum3dPalette, 0, 5) << ",\n"
            << "  \"spectrum3dYaw\": " << std::fixed << std::setprecision(1)
            << std::clamp(settings.spectrum3dYaw, -360.0f, 360.0f) << ",\n"

@@ -117,6 +117,8 @@ add_executable(VizRack WIN32
     src/ui/rhythm_ripple_view.cpp
     src/ui/rhythm_ripple_view.h
     src/ui/spectrum3d_view.cpp
+    src/ui/spectrum_gpu_renderer.cpp
+    src/ui/spectrum_gpu_renderer.h
     src/ui/spectrum3d_view.h
     src/ui/star_guitar_view.cpp
     src/ui/star_guitar_view.h
@@ -145,6 +147,7 @@ target_link_libraries(VizRack PRIVATE
     dwmapi
     gdi32
     gdiplus
+    d2d1
     ole32
     propsys
     runtimeobject

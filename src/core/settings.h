@@ -40,8 +40,10 @@ struct Settings {
     float spectrum3dYaw{30.0f};
     float spectrum3dPitch{22.5f};
     int spectrum3dPerspective{50};
+    bool spectrum3dGpu{true};
     int spectrum3dDepth{50};
     int spectrum3dHeight{50};
+    bool joyDivisionGpu{true};
     int joyDivisionPalette{0};
     int joyDivisionTilt{50};
     int joyDivisionDepth{50};

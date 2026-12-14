@@ -4,6 +4,7 @@
 #include "builtin/spectrum3d_engine.h"
 #include "ui/gdi_back_buffer.h"
 #include "ui/gdi_draw_list_renderer.h"
+#include "ui/spectrum_gpu_renderer.h"
 
 #include <chrono>
 #include <functional>
@@ -21,7 +22,7 @@ class StereoFrameRing;
 // values as presets plus a view reset.
 class Spectrum3dView {
 public:
-    using OptionsChangedCallback = std::function<void(const Spectrum3dOptions&)>;
+    using OptionsChangedCallback = std::function<void(const Spectrum3dOptions&, bool)>;
 
     Spectrum3dView(StereoFrameRing& ring, int style);
     ~Spectrum3dView();
@@ -29,7 +30,7 @@ public:
     Spectrum3dView(const Spectrum3dView&) = delete;
     Spectrum3dView& operator=(const Spectrum3dView&) = delete;
 
-    void configure(Spectrum3dOptions options, OptionsChangedCallback callback);
+    void configure(Spectrum3dOptions options, bool gpu, OptionsChangedCallback callback);
     bool attach(HINSTANCE instance, HWND parent, std::string& error);
     void detach();
     void resize(int width, int height);
@@ -43,6 +44,7 @@ private:
     LRESULT proc(UINT message, WPARAM wParam, LPARAM lParam);
     void updateSamples();
     void paint();
+    bool paintGpu(int width, int height);
     void drawOverlay(HDC dc, float width, float height) const;
     void changePalette(int offset);
     void notifyOptionsChanged();
@@ -58,7 +60,13 @@ private:
     builtin::DrawList drawList_;
     GdiDrawListRenderer renderer_;
     GdiBackBuffer backBuffer_;
+    SpectrumGpuRenderer gpuRenderer_;
+    bool preferGpu_{true};
+    bool gpuFailed_{false};
     std::chrono::steady_clock::time_point lastUpdate_{};
+    std::chrono::steady_clock::time_point nextFrame_{};
+    std::chrono::milliseconds frameInterval_{33};
+    int consecutiveFrames_{};
     OptionsChangedCallback optionsChanged_;
     bool showOverlay_{true};
     bool dragging_{false};

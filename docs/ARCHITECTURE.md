@@ -9,7 +9,7 @@ a render client, changes the default endpoint, inserts itself into the playback 
 virtual audio driver.
 
 The shared visualization contract is stereo float32 input. Built-in views are
-GDI/GDI+ child HWNDs; external plug-ins require a Windows x64 VST3 Audio Effect and
+GDI/GDI+ or Direct2D child HWNDs; external plug-ins require a Windows x64 VST3 Audio Effect and
 a Win32 `IPlugView`. Multichannel capture selects only Front Left/Front Right.
 The application intentionally has no generic VST scanner.
 
@@ -25,6 +25,7 @@ The application intentionally has no generic VST scanner.
 | `builtin::DrawList` | Minimal renderer-neutral primitive and point buffer contract |
 | Built-in `*View` adapters | Win32 input, timers, menus and text overlays |
 | `GdiDrawListRenderer` / `GdiBackBuffer` | GDI+ command translation and size-stable back buffering |
+| `SpectrumGpuRenderer` | Direct2D hardware rendering of spectrum commands with GDI interop for overlays |
 | `VstHost` | VST3 factory, processing, state and editor lifetime |
 | `plugin_catalog` | Stable IDs, matching rules, search locations, labels and official URLs |
 | `core/i18n` | UI string catalog (English/Korean) and language resolution |
@@ -44,7 +45,7 @@ Capture thread
   event wait → mix-format conversion → Front L/R
        │ non-blocking SPSC ring
        ├─ built-in selected → Win32 UI timer → recent audio batch
-       │       → portable built-in engine → DrawList → reusable GDI/GDI+ back buffer
+       │       → portable built-in engine → DrawList → Direct2D or GDI/GDI+ back buffer
        │
        └─ VST3 selected → VST processing thread
             newest backlog → preallocated 2,048-frame buffers
@@ -184,6 +185,16 @@ fire directly in the dark background.
 Right-click options control flame response, star speed/brightness/response and ember
 amount/intensity on a normalized 0–100 scale; those values are additive fields in the
 portable settings schema.
+
+### GPU rendering
+
+The two spectrum views independently save their GPU preference in `spectrum3dGpu`
+and `joyDivisionGpu` (both default to true). Direct2D failure replays the same
+frame through GDI+ until GPU retry or reattachment. Rendering targets 30 FPS,
+dropping to 15 FPS after eight consecutive paints above 33 ms and recovering
+after 30 below 25 ms. The audio timer continues at 16 ms.
+
+### Spectrum views
 
 `builtin-spectrum3d` and `builtin-joydivision` share one `Spectrum3dEngine`: a
 hand-written 1024-point radix-2 FFT feeds 40 log-spaced bands whose newest spectrum is

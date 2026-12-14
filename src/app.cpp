@@ -184,7 +184,9 @@ bool App::initialize(std::string& error) {
     spectrum3d_.configure(
         {0, settings_.spectrum3dPalette, 50, settings_.spectrum3dDepth, settings_.spectrum3dHeight,
          settings_.spectrum3dYaw, settings_.spectrum3dPitch, settings_.spectrum3dPerspective},
-        [this](const Spectrum3dOptions& options) {
+        settings_.spectrum3dGpu,
+        [this](const Spectrum3dOptions& options, bool gpu) {
+            settings_.spectrum3dGpu = gpu;
             settings_.spectrum3dPalette = options.palette;
             settings_.spectrum3dYaw = options.yaw;
             settings_.spectrum3dPitch = options.pitch;
@@ -196,7 +198,9 @@ bool App::initialize(std::string& error) {
     joyDivision_.configure(
         {1, settings_.joyDivisionPalette, settings_.joyDivisionTilt, settings_.joyDivisionDepth,
          settings_.joyDivisionHeight},
-        [this](const Spectrum3dOptions& options) {
+        settings_.joyDivisionGpu,
+        [this](const Spectrum3dOptions& options, bool gpu) {
+            settings_.joyDivisionGpu = gpu;
             settings_.joyDivisionPalette = options.palette;
             settings_.joyDivisionTilt = options.tilt;
             settings_.joyDivisionDepth = options.depth;

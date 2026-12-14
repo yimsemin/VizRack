@@ -1,6 +1,15 @@
 # Roadmap
 
+## Pending verification
+
+- **Entry-level integrated graphics.** Run the [rendering comparison](verification.md#rendering-comparison)
+  on a Windows x64 PC with only an integrated GPU. Check sustained 30 FPS at
+  720p and 1080p, shared memory, power, and recovery after GPU failure.
+  The i7-13700KF test PC exposes only an RTX 4060.
+
 ## Implemented
+
+- **GPU rendering.** See [rendering and fallback](ARCHITECTURE.md#gpu-rendering).
 
 - **Cumulative Spectrum.** Compare the measured frequency balance with a built-in
   reference spectrum and overlay an estimate based on headphone frequency response.

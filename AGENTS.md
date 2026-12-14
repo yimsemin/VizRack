@@ -5,7 +5,7 @@ shared loopback (monitoring only — never a render client, never changes the
 default device) and feeds stereo float32 to one selected built-in visualizer or
 one whitelisted visualization VST3. VST audio output is discarded.
 
-Windows x64 only. GDI/GDI+ for rendering. No AppData/registry — all state lives in
+Windows x64 only. Direct2D and GDI/GDI+ for rendering. No AppData/registry — all state lives in
 the `data/` folder next to the EXE.
 
 `mvmeter2` is a **plug-in catalog id** (TBProAudio mvMeter2) — never rename a
@@ -28,11 +28,11 @@ is standard C++20 with **no** Windows, GDI/GDI+, WASAPI, VST3, DOM, filesystem,
 logging or app-lifetime dependency — a future web build compiles it to WebAssembly,
 so never add a JS/TS copy of an engine.
 
-- `src/ui/` owns Win32 input, menus, timers, overlay text and GDI+ translation. It
+- `src/ui/` owns Win32 input, menus, timers, overlay text and renderer translation. It
   feeds samples and renders the resulting `DrawList`; it must not re-implement a
   scene formula.
 - Changing a `DrawPrimitive` is a cross-renderer contract change: `draw_list.*`,
-  the GDI+ renderer and the core tests move in one commit.
+  both Windows renderers and the core tests move in one commit.
 - Normalize invalid persisted options inside `setOptions` so every adapter behaves
   the same. Engines take bounded sample batches, do no I/O, and reuse their
   buffers — no steady-state per-frame heap growth (there are regression tests).
@@ -120,7 +120,7 @@ future: error, warning and info alike.
 
 No UI, DSP or serialization framework for what the standard library and Win32
 already cover. Settings are hand-written JSON in `core/settings.cpp`. Optimize only
-against a measurement.
+against a [repeatable measurement](docs/verification.md#rendering-comparison).
 
 Local audio reference materials live in the Git-ignored `local-reference/`
 folder at the project root. Keep the files and their names out of Git.

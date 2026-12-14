@@ -38,7 +38,7 @@ following behavior.
   and the cumulative comparison each use their strongest band as 0 dB.
 - The platform-neutral minimal drawing commands.
 
-WASAPI, Win32 windows and menus, GDI+, VST3 and file storage stay Windows-only. A
+WASAPI, Win32 windows and menus, Direct2D, GDI+, VST3 and file storage stay Windows-only. A
 future web build's audio input, Canvas, browser storage and offline cache belong
 to the web adapter.
 
@@ -56,6 +56,7 @@ to the web adapter.
 | `src/builtin/cumulative_spectrum_engine.*` | Silence gate, cumulative stereo band power, analyzed time, spectrum chart geometry | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/frequency_response.*` | Numeric FR export parsing and interpolation | Filesystem, OS, UI |
 | `src/ui/gdi_draw_list_renderer.*` | Translate shared commands into GDI+ calls | Scene/DSP formulas |
+| `src/ui/spectrum_gpu_renderer.*` | Translate spectrum commands into Direct2D calls | Scene/DSP formulas |
 | `src/ui/gdi_back_buffer.*` | Win32 back buffer rebuilt only on resize | Scene/DSP formulas |
 | `src/ui/*_view.*` | Ring input, timers, menus, keyboard, text overlays | Scene duplication |
 
@@ -76,7 +77,7 @@ Win32 built-in view timer
 Shared C++ engine
     │  analysis and state update → DrawList
     ▼
-GDI+ command translator
+GDI+ or Direct2D command translator
     │  reused back buffer
     ▼
 Win32 child HWND
@@ -169,7 +170,7 @@ edit: every renderer and its tests must change in the same commit. This rule
 prevents editing one adapter and breaking another.
 
 Shared source alone does not automatically guarantee pixel-identical output.
-GDI+ and Canvas can differ in anti-aliasing, line caps and alpha compositing, so
+Direct2D, GDI+ and Canvas can differ in anti-aliasing, line caps and alpha compositing, so
 once a web renderer exists, add per-command contract tests and
 representative-scene image comparisons.
 
@@ -204,10 +205,7 @@ grow without limit as the window grows or the process runs longer. The heaviest
 current scene is `PULSE MATRIX`, which emits roughly 1,000 shape commands; it is
 tested to stay within the reserved capacity even in a large window.
 
-Further optimization proceeds only against a measurement. A GPU framework, a
-general-purpose scene graph, a separate DSP library or a UI framework would grow
-the EXE, the web bundle and the maintenance surface together, so none fits the
-current requirements.
+Compare renderer changes using the [rendering protocol](verification.md#rendering-comparison).
 
 ## Changing a built-in feature
 

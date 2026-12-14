@@ -27,7 +27,9 @@ keeps going even after you close VizRack.
 - **Campfire** — a calm fire whose embers lift on transients and whose flames
   lean with the stereo image
 - **Classic Cascade / Joy Division** — a time-depth spectrum cascade, drawn as
-  either a filled 3D surface or a Joy Division-style hidden-line ridge stack
+  either a filled 3D surface or a Joy Division-style hidden-line ridge stack.
+  Right-click each view and open **Rendering** to choose GPU (default) or CPU.
+  If GPU rendering fails, the view switches to CPU and offers **Retry GPU**.
 - **Star Guitar** — a rhythmic, horizontally-scrolling parallax landscape driven
   by the music's frequency bands
 - **Rhythm Ripple** — rain falling on a still puddle in time with the beat

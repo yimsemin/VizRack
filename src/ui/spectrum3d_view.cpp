@@ -18,6 +18,8 @@ namespace vizrack {
 namespace {
 
 constexpr UINT_PTR kRefreshTimer = 0x5350;
+constexpr UINT kGpuCommand = 680;
+constexpr UINT kCpuCommand = 681;
 constexpr UINT kPaletteCommand = 700;
 constexpr UINT kRotationCommand = 720;  // 12 yaw presets
 constexpr UINT kTiltCommand = 740;
@@ -87,7 +89,8 @@ Spectrum3dView::~Spectrum3dView() {
     detach();
 }
 
-void Spectrum3dView::configure(Spectrum3dOptions options, OptionsChangedCallback callback) {
+void Spectrum3dView::configure(Spectrum3dOptions options, bool gpu, OptionsChangedCallback callback) {
+    preferGpu_ = gpu;
     options.style = style_;
     engine_.setOptions(options);
     optionsChanged_ = std::move(callback);
@@ -133,6 +136,8 @@ bool Spectrum3dView::attach(HINSTANCE instance, HWND parent, std::string& error)
 }
 
 void Spectrum3dView::detach() {
+    gpuRenderer_ = {};
+    gpuFailed_ = false;
     if (hwnd_) {
         KillTimer(hwnd_, kRefreshTimer);
         DestroyWindow(hwnd_);
@@ -141,6 +146,9 @@ void Spectrum3dView::detach() {
     backBuffer_.reset();
     engine_.reset();
     lastUpdate_ = {};
+    nextFrame_ = {};
+    frameInterval_ = std::chrono::milliseconds(33);
+    consecutiveFrames_ = 0;
 }
 
 void Spectrum3dView::resize(int width, int height) {
@@ -165,7 +173,11 @@ void Spectrum3dView::updateSamples() {
     auto right = engine_.inputRight();
     const size_t count = ring_.popPlanar(left.data(), right.data(), left.size());
     engine_.update(count, elapsedSeconds(lastUpdate_));
-    InvalidateRect(hwnd_, nullptr, FALSE);
+    // Keep sampling at the original cadence even when painting is throttled.
+    if (lastUpdate_ >= nextFrame_ && !IsIconic(GetAncestor(hwnd_, GA_ROOT))) {
+        nextFrame_ = std::max(nextFrame_ + frameInterval_, lastUpdate_ + frameInterval_ / 2);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+    }
 }
 
 void Spectrum3dView::drawOverlay(HDC dc, float width, float height) const {
@@ -202,6 +214,13 @@ void Spectrum3dView::drawOverlay(HDC dc, float width, float height) const {
     }
 }
 
+bool Spectrum3dView::paintGpu(int width, int height) {
+    if (!gpuRenderer_.begin(hwnd_, width, height, drawList_)) return false;
+    HDC overlay = showOverlay_ ? gpuRenderer_.beginOverlay() : nullptr;
+    if (overlay) drawOverlay(overlay, static_cast<float>(width), static_cast<float>(height));
+    return gpuRenderer_.end() && (!showOverlay_ || overlay);
+}
+
 void Spectrum3dView::paint() {
     PAINTSTRUCT paint{};
     HDC target = BeginPaint(hwnd_, &paint);
@@ -213,17 +232,35 @@ void Spectrum3dView::paint() {
         EndPaint(hwnd_, &paint);
         return;
     }
-    const bool buffered = backBuffer_.ensure(target, width, height);
-    HDC dc = buffered ? backBuffer_.dc() : target;
+    const auto start = std::chrono::steady_clock::now();
     engine_.buildFrame(static_cast<float>(width), static_cast<float>(height), drawList_);
-    renderer_.render(dc, drawList_);
-    if (showOverlay_) drawOverlay(dc, static_cast<float>(width), static_cast<float>(height));
-    if (buffered) backBuffer_.present(target, width, height);
+    if (preferGpu_ && !gpuFailed_) {
+        gpuFailed_ = !paintGpu(width, height);
+        if (gpuFailed_) gpuRenderer_ = {};
+    }
+    if (!preferGpu_ || gpuFailed_) {
+        const bool buffered = backBuffer_.ensure(target, width, height);
+        HDC dc = buffered ? backBuffer_.dc() : target;
+        renderer_.render(dc, drawList_);
+        if (showOverlay_) drawOverlay(dc, static_cast<float>(width), static_cast<float>(height));
+        if (buffered) backBuffer_.present(target, width, height);
+    }
     EndPaint(hwnd_, &paint);
+
+    // Ignore isolated stalls and require sustained headroom before restoring 30 FPS.
+    using namespace std::chrono_literals;
+    const auto duration = std::chrono::steady_clock::now() - start;
+    const bool reduced = frameInterval_ == 66ms;
+    const bool adjust = reduced ? duration < 25ms : duration > 33ms;
+    consecutiveFrames_ = adjust ? consecutiveFrames_ + 1 : 0;
+    if (consecutiveFrames_ >= (reduced ? 30 : 8)) {
+        frameInterval_ = reduced ? 33ms : 66ms;
+        consecutiveFrames_ = 0;
+    }
 }
 
 void Spectrum3dView::notifyOptionsChanged() {
-    if (optionsChanged_) optionsChanged_(engine_.options());
+    if (optionsChanged_) optionsChanged_(engine_.options(), preferGpu_);
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -284,10 +321,27 @@ void Spectrum3dView::showOptionsMenu(POINT point) {
     appendValueMenu(menu, trw(Str::SpectrumMenuDepth).c_str(), kDepthCommand, options.depth);
     appendValueMenu(menu, trw(Str::SpectrumMenuHeight).c_str(), kHeightCommand,
                     options.heightScale);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    HMENU rendering = CreatePopupMenu();
+    const bool usingGpu = preferGpu_ && !gpuFailed_;
+    AppendMenuW(rendering, MF_STRING | (usingGpu ? MF_CHECKED : 0), kGpuCommand,
+                trw(gpuFailed_ ? Str::SpectrumRetryGpu : Str::SpectrumGpu).c_str());
+    AppendMenuW(rendering, MF_STRING | (usingGpu ? 0 : MF_CHECKED), kCpuCommand,
+                trw(gpuFailed_ ? Str::SpectrumCpuFallback : Str::SpectrumCpu).c_str());
+    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(rendering),
+                trw(Str::SpectrumRenderer).c_str());
 
     const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
                                         point.x, point.y, 0, hwnd_, nullptr);
     DestroyMenu(menu);
+    if (command == kGpuCommand || command == kCpuCommand) {
+        preferGpu_ = command == kGpuCommand;
+        gpuFailed_ = false;
+        if (preferGpu_) backBuffer_.reset();
+        else gpuRenderer_ = {};
+        notifyOptionsChanged();
+        return;
+    }
 
     auto updated = options;
     const auto applyValue = [command](UINT base, int& destination) {
