@@ -2,12 +2,15 @@
 
 #include "core/audio_ring.h"
 #include "core/i18n.h"
-#include "core/utf.h"
 #include "ui/borderless_strip.h"
 #include "ui/overlay_font.h"
+#include "ui/visualizer_menu.h"
+#include "ui/visualizer_window.h"
 
 #include <algorithm>
+#include <format>
 #include <string>
+#include <utility>
 #include <windowsx.h>
 #include <mmsystem.h>
 
@@ -59,28 +62,9 @@ bool OscilloscopeView::attach(HINSTANCE instance, HWND parent, std::string& erro
         error = "Failed to initialize built-in oscilloscope graphics.";
         return false;
     }
-    WNDCLASSEXW windowClass{};
-    windowClass.cbSize = sizeof(windowClass);
-    windowClass.style = CS_HREDRAW | CS_VREDRAW;
-    windowClass.lpfnWndProc = windowProc;
-    windowClass.hInstance = instance;
-    windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    windowClass.lpszClassName = kWindowClass;
-    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        error = "Failed to register the built-in oscilloscope window: " +
-                formatWindowsError(GetLastError());
-        return false;
-    }
-    RECT client{};
-    GetClientRect(parent, &client);
-    hwnd_ = CreateWindowExW(0, kWindowClass, nullptr,
-                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-                            0, 0, client.right, client.bottom, parent, nullptr, instance, this);
-    if (!hwnd_) {
-        error = "Failed to create the built-in oscilloscope window: " +
-                formatWindowsError(GetLastError());
-        return false;
-    }
+    hwnd_ = createVisualizerWindow(instance, parent, kWindowClass, windowProc, this,
+                                   "oscilloscope", error);
+    if (!hwnd_) return false;
     if (!applyTimer()) {
         error = "Failed to start the built-in oscilloscope refresh timer.";
         DestroyWindow(hwnd_);
@@ -101,9 +85,7 @@ void OscilloscopeView::detach() {
 }
 
 void OscilloscopeView::resize(int width, int height) {
-    if (!hwnd_) return;
-    SetWindowPos(hwnd_, nullptr, 0, 0, std::max(0, width), std::max(0, height),
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+    resizeVisualizerWindow(hwnd_, width, height);
 }
 
 void OscilloscopeView::setSampleRate(uint32_t sampleRate) noexcept {
@@ -175,17 +157,17 @@ void OscilloscopeView::drawOverlay(HDC dc, float width, float height) const {
     const std::wstring title =
         trw(info.options.historyMode ? Str::ScopeTitleHistory : Str::ScopeTitleWaveform);
     graphics.DrawString(title.c_str(), -1, &titleFont, {12.0f, 10.0f}, &muted);
-    const std::wstring status = std::to_wstring(info.sampleRate) + L" Hz  |  " +
-                                std::to_wstring(info.options.fps) + L" FPS";
+    const auto fps = std::vformat(trw(Str::ScopeFrameRateValue),
+                                  std::make_wformat_args(info.options.fps));
+    const auto status = std::vformat(trw(Str::ScopeOverlayRates),
+                                     std::make_wformat_args(info.sampleRate, fps));
     const bool statusFits = overlayTextWidth(graphics, title, titleFont) +
                             overlayTextWidth(graphics, status, smallFont) + 36.0f <= width;
     Gdiplus::StringFormat right;
     right.SetAlignment(Gdiplus::StringAlignmentFar);
     graphics.DrawString(status.c_str(), -1, &smallFont,
                         {width - 12.0f, statusFits ? 12.0f : 34.0f}, &right, &muted);
-    const std::wstring hint = trw(Str::ScopeHintRightClick);
-    graphics.DrawString(hint.c_str(), -1, &smallFont,
-                        {width - 12.0f, height - smallFont.GetHeight(&graphics) - 5.0f}, &right, &muted);
+    drawOverlayHint(graphics, smallFont, muted, width, height);
     Gdiplus::SolidBrush leftChannel(Gdiplus::Color(58, 214, 174));
     Gdiplus::SolidBrush rightChannel(Gdiplus::Color(85, 168, 255));
     graphics.DrawString(L"L", 1, &smallFont, {12.0f, std::max(34.0f, height / 4 - 20.0f)}, &leftChannel);
@@ -211,13 +193,9 @@ void OscilloscopeView::notifyOptionsChanged() {
 }
 
 void OscilloscopeView::showOptionsMenu(POINT point) {
-    if (point.x == -1 && point.y == -1) {
-        RECT rect{};
-        GetWindowRect(hwnd_, &rect);
-        point = {rect.left + 24, rect.top + 48};
-    }
     auto options = engine_.options();
     HMENU menu = CreatePopupMenu();
+    if (!menu) return;
     HMENU mode = CreatePopupMenu();
     HMENU scale = CreatePopupMenu();
     HMENU smoothing = CreatePopupMenu();
@@ -230,10 +208,12 @@ void OscilloscopeView::showOptionsMenu(POINT point) {
     AppendMenuW(smoothing, MF_STRING, kSmoothingOff, trw(Str::ScopeMenuSmoothingOff).c_str());
     AppendMenuW(smoothing, MF_STRING, kSmoothingLight, trw(Str::ScopeMenuSmoothingLight).c_str());
     AppendMenuW(smoothing, MF_STRING, kSmoothingStrong, trw(Str::ScopeMenuSmoothingStrong).c_str());
-    AppendMenuW(fps, MF_STRING, kFps15, L"15 FPS");
-    AppendMenuW(fps, MF_STRING, kFps30, L"30 FPS");
-    AppendMenuW(fps, MF_STRING, kFps60, L"60 FPS");
-    AppendMenuW(fps, MF_STRING, kFps120, L"120 FPS");
+    const auto fpsFormat = trw(Str::ScopeFrameRateValue);
+    for (auto [command, rate] : {std::pair{kFps15, 15}, std::pair{kFps30, 30},
+                                 std::pair{kFps60, 60}, std::pair{kFps120, 120}}) {
+        const auto label = std::vformat(fpsFormat, std::make_wformat_args(rate));
+        AppendMenuW(fps, MF_STRING, command, label.c_str());
+    }
     checkMenu(mode, options.historyMode ? kModeHistory : kModeWaveform, true);
     checkMenu(scale, options.scalePercent == 50 ? kScaleSmall :
                      (options.scalePercent == 100 ? kScaleLarge : kScaleNormal), true);
@@ -246,9 +226,8 @@ void OscilloscopeView::showOptionsMenu(POINT point) {
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(smoothing),
                 trw(Str::ScopeMenuLineStability).c_str());
     AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(fps), trw(Str::ScopeMenuFrameRate).c_str());
-    presenter_.appendMenu(menu);
-    const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                                        point.x, point.y, 0, hwnd_, nullptr);
+    appendVisualizerMenuFooter(menu, presenter_);
+    const UINT command = trackVisualizerOptions(hwnd_, menu, point);
     if (command == kModeWaveform || command == kModeHistory) {
         options.historyMode = command == kModeHistory;
     }
@@ -264,8 +243,10 @@ void OscilloscopeView::showOptionsMenu(POINT point) {
         options.fps = command == kFps15 ? 15 :
                       (command == kFps30 ? 30 : (command == kFps120 ? 120 : 60));
     }
-    DestroyMenu(menu);
-    if (presenter_.select(command)) {
+    if (selectVisualizerMenuFooter(presenter_, command, [this] {
+        engine_.setOptions({});
+        applyTimer();
+    })) {
         notifyOptionsChanged();
         return;
     }

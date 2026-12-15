@@ -27,13 +27,16 @@ void DrawListPresenter::setGpu(bool enabled) {
 }
 
 void DrawListPresenter::appendMenu(HMENU menu) const {
-    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     HMENU rendering = CreatePopupMenu();
+    if (!rendering) return;
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(rendering, MF_STRING | (usingGpu() ? MF_CHECKED : 0), kGpuCommand,
                 trw(gpuFailed_ ? Str::RetryGpu : Str::RenderGpu).c_str());
     AppendMenuW(rendering, MF_STRING | (usingGpu() ? 0 : MF_CHECKED), kCpuCommand,
                 trw(gpuFailed_ ? Str::RenderCpuFallback : Str::RenderCpu).c_str());
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(rendering), trw(Str::Renderer).c_str());
+    if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(rendering), trw(Str::Renderer).c_str())) {
+        DestroyMenu(rendering);
+    }
 }
 
 bool DrawListPresenter::select(UINT command) {

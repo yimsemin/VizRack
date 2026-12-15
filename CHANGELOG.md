@@ -11,25 +11,45 @@ ZIP attached. How these notes are written and cut: `docs/RELEASE_NOTES_STYLE.md`
 
 ## [Unreleased]
 
-_A cumulative spectrum for listening sessions, cleaner music response in Star Guitar, and more closely timed rain in Rhythm Ripple._
+_A cumulative spectrum for listening sessions, with GPU rendering and shared controls across the built-in visualizers._
 
 ### Added
 
-- **Rendering.** All built-in visualizers use GPU acceleration by default. Right-click to select CPU rendering per view. If GPU rendering fails, the view switches to CPU automatically.
+- **Cumulative Spectrum.** Compare the average frequency balance of your playback
+  with a preset or a local reference track. The chart shows the full measured range
+  alongside the reference, with an optional live trace, frequency guides, and
+  band-by-band readouts.
+- **Headphone response comparison.** Load a headphone measurement and target or
+  a target deviation to see how the headphone could change the measured spectrum.
+- **GPU rendering.** Built-in visualizers use GPU acceleration by default and
+  switch to CPU rendering automatically if the GPU path fails. Each view saves
+  its rendering choice.
+- **Visualizer options.** Open the same settings from View or by right-clicking
+  the visualization. Each built-in view includes Restore default options.
+- **Shared palettes.** Art Visualizer, Classic Cascade, and Joy Division share
+  nine palettes, including HATSUNE MIKU, with previews in alphabetical order.
 
-- **Reference track comparison.** Load a local audio file from the Cumulative Spectrum menu to compare its average frequency balance with your playback. VizRack analyzes the file in the background without playing it.
-- **Cumulative Spectrum.** Average the frequency balance as music plays and compare it with a fixed reference. Hover over a band for its range and dB values. The purple live spectrum can be toggled in the right-click menu. Blue dividers mark the regions in Robert Harley's ten-band guide and Stereophile's bass, midrange, and treble guide. The menu also links to the reference sources.
-- **Headphone FR comparison.** Load measured and target response files or an existing target deviation to see how an earphone or headphone could change the balance of the cumulative spectrum.
+### Changed
+
+- **Built-in captions and controls.** Titles follow the Plug-in menu, captions
+  scale with display DPI, and the options hint sits at the bottom right.
+  Numeric menus show the current value beside the setting name.
+- **Plug-in order.** Classic Cascade is followed by Rhythm Ripple, Cumulative
+  Spectrum, Joy Division, and Star Guitar.
+- **Classic Cascade.** Wheel changes take effect as you scroll, and the last
+  perspective is saved when the wheel comes to rest or the view closes.
+- **Star Guitar.** New rises bring in scenery, and the sky responds more
+  selectively to high frequencies.
 
 ### Fixed
 
-- **Oscilloscope.** The 120 FPS setting now schedules frames every 8.33 ms and GPU rendering can present without waiting for the next display refresh.
-
-- **Built-in overlays.** Text is larger and scales with the display. Captions and spectrum labels fit more cleanly in narrow windows.
-- **Star Guitar.** New rises bring in scenery, and the sky responds more selectively to high frequencies.
-- **Rhythm Ripple.** Sync delay starts at the detected hit, and near-simultaneous band detections share a ripple.
-- **Stereo response.** Star Guitar and Rhythm Ripple react to sounds that cancel when mixed to mono.
-- **Settings.** VizRack preserves unsupported or unreadable settings files when it opens with defaults.
+- **Oscilloscope.** The 120 FPS mode schedules refreshes at the selected rate.
+- **Rhythm Ripple.** Sync delay starts at the detected hit, and near-simultaneous
+  band detections share a ripple.
+- **Stereo response.** Star Guitar and Rhythm Ripple react to sounds that cancel
+  when mixed to mono.
+- **Settings.** VizRack preserves unsupported or unreadable settings files when
+  it opens with defaults.
 - **Portable ZIP.** Includes the Korean README and Star Guitar frequency-band guide.
 
 ## [0.5.0] - 2026-10-21

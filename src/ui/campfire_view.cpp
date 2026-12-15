@@ -2,13 +2,13 @@
 
 #include "core/audio_ring.h"
 #include "core/i18n.h"
-#include "core/utf.h"
 #include "ui/borderless_strip.h"
 #include "ui/overlay_font.h"
+#include "ui/visualizer_menu.h"
+#include "ui/visualizer_window.h"
 
 #include <windowsx.h>
 
-#include <algorithm>
 #include <chrono>
 #include <utility>
 
@@ -23,28 +23,6 @@ constexpr UINT kStarBrightnessCommand = 640;
 constexpr UINT kStarResponseCommand = 660;
 constexpr UINT kParticleAmountCommand = 680;
 constexpr UINT kParticleIntensityCommand = 700;
-
-float elapsedSeconds(std::chrono::steady_clock::time_point& previous) {
-    const auto now = std::chrono::steady_clock::now();
-    if (previous.time_since_epoch().count() == 0) {
-        previous = now;
-        return 1.0f / 60.0f;
-    }
-    const float elapsed = std::chrono::duration<float>(now - previous).count();
-    previous = now;
-    return std::clamp(elapsed, 1.0f / 240.0f, 1.0f / 15.0f);
-}
-
-void appendValueMenu(HMENU parent, const wchar_t* label, UINT commandBase,
-                     int currentValue) {
-    HMENU values = CreatePopupMenu();
-    for (int value = 0; value <= 100; value += 10) {
-        const std::wstring valueLabel = std::to_wstring(value);
-        AppendMenuW(values, MF_STRING | (value == currentValue ? MF_CHECKED : 0),
-                    commandBase + static_cast<UINT>(value / 10), valueLabel.c_str());
-    }
-    AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(values), label);
-}
 
 } // namespace
 
@@ -68,28 +46,9 @@ bool CampfireView::attach(HINSTANCE instance, HWND parent, std::string& error) {
         error = "Failed to initialize built-in campfire graphics.";
         return false;
     }
-    WNDCLASSEXW windowClass{};
-    windowClass.cbSize = sizeof(windowClass);
-    windowClass.style = CS_HREDRAW | CS_VREDRAW;
-    windowClass.lpfnWndProc = windowProc;
-    windowClass.hInstance = instance;
-    windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    windowClass.lpszClassName = kWindowClass;
-    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        error = "Failed to register the built-in campfire window: " +
-                formatWindowsError(GetLastError());
-        return false;
-    }
-    RECT client{};
-    GetClientRect(parent, &client);
-    hwnd_ = CreateWindowExW(0, kWindowClass, nullptr,
-                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-                            0, 0, client.right, client.bottom, parent, nullptr, instance, this);
-    if (!hwnd_) {
-        error = "Failed to create the built-in campfire window: " +
-                formatWindowsError(GetLastError());
-        return false;
-    }
+    hwnd_ = createVisualizerWindow(instance, parent, kWindowClass, windowProc, this,
+                                   "campfire", error);
+    if (!hwnd_) return false;
     lastUpdate_ = std::chrono::steady_clock::now();
     if (!SetTimer(hwnd_, kRefreshTimer, 16, nullptr)) {
         error = "Failed to start the built-in campfire refresh timer.";
@@ -112,9 +71,7 @@ void CampfireView::detach() {
 }
 
 void CampfireView::resize(int width, int height) {
-    if (!hwnd_) return;
-    SetWindowPos(hwnd_, nullptr, 0, 0, std::max(0, width), std::max(0, height),
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+    resizeVisualizerWindow(hwnd_, width, height);
 }
 
 void CampfireView::setSampleRate(uint32_t sampleRate) noexcept {
@@ -132,7 +89,7 @@ void CampfireView::updateSamples() {
     auto left = engine_.inputLeft();
     auto right = engine_.inputRight();
     const size_t count = ring_.popPlanar(left.data(), right.data(), left.size());
-    engine_.update(count, elapsedSeconds(lastUpdate_));
+    engine_.update(count, boundedFrameSeconds(lastUpdate_));
     presenter_.refresh(hwnd_, lastUpdate_);
 }
 
@@ -148,8 +105,7 @@ void CampfireView::drawOverlay(HDC dc, float width, float height) const {
     Gdiplus::SolidBrush dim(Gdiplus::Color(105, 188, 165, 145));
     const std::wstring name = overlayCaps(trw(Str::PluginNameCampfire));
     graphics.DrawString(name.c_str(), -1, &title, {18.0f, 14.0f}, &warm);
-    drawOverlayFooter(graphics, smallFont, dim, width, height,
-                      trw(Str::CampfireTagline), trw(Str::HintRightClickOptions));
+    drawOverlayHint(graphics, smallFont, dim, width, height);
 }
 
 void CampfireView::paint() {
@@ -164,13 +120,9 @@ void CampfireView::notifyOptionsChanged() {
 }
 
 void CampfireView::showOptionsMenu(POINT point) {
-    if (point.x == -1 && point.y == -1) {
-        RECT rect{};
-        GetWindowRect(hwnd_, &rect);
-        point = {rect.left + 24, rect.top + 48};
-    }
     const auto options = engine_.options();
     HMENU menu = CreatePopupMenu();
+    if (!menu) return;
     appendValueMenu(menu, trw(Str::CampfireMenuFlameResponse).c_str(), kFlameResponseCommand,
                     options.flameResponse);
     appendValueMenu(menu, trw(Str::CampfireMenuStarSpeed).c_str(), kStarSpeedCommand,
@@ -185,9 +137,8 @@ void CampfireView::showOptionsMenu(POINT point) {
     appendValueMenu(menu, trw(Str::CampfireMenuSparkIntensity).c_str(), kParticleIntensityCommand,
                     options.particleIntensity);
 
-    presenter_.appendMenu(menu);
-    const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                                        point.x, point.y, 0, hwnd_, nullptr);
+    appendVisualizerMenuFooter(menu, presenter_);
+    const UINT command = trackVisualizerOptions(hwnd_, menu, point);
     auto updated = options;
     const auto applyValue = [command](UINT base, int& destination) {
         if (command < base || command > base + 10) return false;
@@ -201,8 +152,7 @@ void CampfireView::showOptionsMenu(POINT point) {
         applyValue(kStarResponseCommand, updated.starResponse) ||
         applyValue(kParticleAmountCommand, updated.particleAmount) ||
         applyValue(kParticleIntensityCommand, updated.particleIntensity);
-    DestroyMenu(menu);
-    if (presenter_.select(command)) {
+    if (selectVisualizerMenuFooter(presenter_, command, [this] { engine_.setOptions({}); })) {
         notifyOptionsChanged();
         return;
     }

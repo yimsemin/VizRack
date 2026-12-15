@@ -1,7 +1,9 @@
 #include "ui/gpu_draw_list_renderer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace vizrack {
 namespace {
@@ -10,6 +12,10 @@ using Microsoft::WRL::ComPtr;
 
 D2D1_COLOR_F rgba(builtin::Color color) {
     return D2D1::ColorF(color.rgb, color.alpha / 255.0f);
+}
+
+uint32_t colorKey(builtin::Color color) {
+    return (color.rgb & 0xffffffu) | (static_cast<uint32_t>(color.alpha) << 24);
 }
 
 } // namespace
@@ -33,6 +39,56 @@ bool GpuDrawListRenderer::prepare(HWND window, D2D1_SIZE_U size) {
     return SUCCEEDED(factory_->CreateHwndRenderTarget(
                properties, D2D1::HwndRenderTargetProperties(window, size, options_), &target_)) &&
            SUCCEEDED(target_->CreateSolidColorBrush(D2D1::ColorF(0u), &brush_));
+}
+
+ID2D1LinearGradientBrush* GpuDrawListRenderer::verticalBrush(builtin::Color top, builtin::Color bottom) {
+    const auto start = colorKey(top);
+    const auto finish = colorKey(bottom);
+    for (const auto& entry : verticals_) {
+        if (entry.brush && entry.start == start && entry.finish == finish) return entry.brush.Get();
+    }
+
+    const D2D1_GRADIENT_STOP stops[] = {{0.0f, rgba(top)}, {1.0f, rgba(bottom)}};
+    ComPtr<ID2D1GradientStopCollection> colors;
+    ComPtr<ID2D1LinearGradientBrush> brush;
+    if (FAILED(target_->CreateGradientStopCollection(stops, 2, &colors)) ||
+        FAILED(target_->CreateLinearGradientBrush(
+            D2D1::LinearGradientBrushProperties({0.0f, 0.0f}, {0.0f, 1.0f}),
+            colors.Get(), &brush))) return nullptr;
+    auto& entry = verticals_[nextVertical_];
+    nextVertical_ = (nextVertical_ + 1) % verticals_.size();
+    entry = {std::move(brush), start, finish};
+    return entry.brush.Get();
+}
+
+ID2D1RadialGradientBrush* GpuDrawListRenderer::radialBrush(builtin::Color center, builtin::Color edge) {
+    float opacity = 1.0f;
+    if (edge.alpha == 0) {
+        // Match GDI+'s transparent edge. Changing opacity keeps these stops reusable.
+        edge = builtin::color(center.rgb, 0);
+        opacity = center.alpha / 255.0f;
+        center.alpha = 255;
+    }
+    const auto start = colorKey(center);
+    const auto finish = colorKey(edge);
+    for (auto& entry : radials_) {
+        if (entry.brush && entry.start == start && entry.finish == finish) {
+            entry.brush->SetOpacity(opacity);
+            return entry.brush.Get();
+        }
+    }
+
+    const D2D1_GRADIENT_STOP stops[] = {{0.0f, rgba(center)}, {1.0f, rgba(edge)}};
+    ComPtr<ID2D1GradientStopCollection> colors;
+    ComPtr<ID2D1RadialGradientBrush> brush;
+    if (FAILED(target_->CreateGradientStopCollection(stops, 2, &colors)) ||
+        FAILED(target_->CreateRadialGradientBrush(
+            D2D1::RadialGradientBrushProperties({}, {}, 1.0f, 1.0f), colors.Get(), &brush))) return nullptr;
+    brush->SetOpacity(opacity);
+    auto& entry = radials_[nextRadial_];
+    nextRadial_ = (nextRadial_ + 1) % radials_.size();
+    entry = {std::move(brush), start, finish};
+    return entry.brush.Get();
 }
 
 bool GpuDrawListRenderer::drawArc(const builtin::DrawCommand& command) {
@@ -67,19 +123,13 @@ bool GpuDrawListRenderer::draw(const builtin::DrawList& list) {
         brush_->SetColor(rgba(command.primary));
         switch (command.primitive) {
             case DrawPrimitive::verticalGradient: {
-                const D2D1_GRADIENT_STOP stops[] = {
-                    {0.0f, rgba(command.primary)}, {1.0f, rgba(command.secondary)}};
-                ComPtr<ID2D1GradientStopCollection> colors;
-                ComPtr<ID2D1LinearGradientBrush> gradient;
+                auto* gradient = verticalBrush(command.primary, command.secondary);
+                if (!gradient) return false;
                 const float bottom = command.y + command.height;
-                const auto axis = D2D1::LinearGradientBrushProperties(
-                    {command.x, command.y}, {command.x, bottom});
-                if (FAILED(target_->CreateGradientStopCollection(stops, 2, &colors)) ||
-                    FAILED(target_->CreateLinearGradientBrush(axis, colors.Get(), &gradient))) {
-                    return false;
-                }
+                gradient->SetStartPoint({command.x, command.y});
+                gradient->SetEndPoint({command.x, bottom});
                 target_->FillRectangle({command.x, command.y, command.x + command.width, bottom},
-                                       gradient.Get());
+                                       gradient);
                 break;
             }
             case DrawPrimitive::fillRectangle:
@@ -101,19 +151,12 @@ bool GpuDrawListRenderer::draw(const builtin::DrawList& list) {
                 } else if (command.primitive == DrawPrimitive::strokeEllipse) {
                     target_->DrawEllipse(ellipse, brush_.Get(), command.strokeWidth);
                 } else {
-                    // Match GDI+ fading the centre colour to a fully transparent edge.
-                    const auto edge = command.secondary.alpha == 0
-                        ? builtin::color(command.primary.rgb, 0) : command.secondary;
-                    const D2D1_GRADIENT_STOP stops[] = {
-                        {0.0f, rgba(command.primary)}, {1.0f, rgba(edge)}};
-                    ComPtr<ID2D1GradientStopCollection> colors;
-                    ComPtr<ID2D1RadialGradientBrush> gradient;
-                    const auto radial = D2D1::RadialGradientBrushProperties(ellipse.point, {}, rx, ry);
-                    if (FAILED(target_->CreateGradientStopCollection(stops, 2, &colors)) ||
-                        FAILED(target_->CreateRadialGradientBrush(radial, colors.Get(), &gradient))) {
-                        return false;
-                    }
-                    target_->FillEllipse(ellipse, gradient.Get());
+                    auto* gradient = radialBrush(command.primary, command.secondary);
+                    if (!gradient) return false;
+                    gradient->SetCenter(ellipse.point);
+                    gradient->SetRadiusX(rx);
+                    gradient->SetRadiusY(ry);
+                    target_->FillEllipse(ellipse, gradient);
                 }
                 break;
             }
@@ -137,7 +180,16 @@ bool GpuDrawListRenderer::draw(const builtin::DrawList& list) {
                 const auto line = points.subspan(range.offset, range.count);
                 sink->BeginFigure({line.front().x, line.front().y},
                                   fill ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
-                for (auto point : line.subspan(1)) sink->AddLine({point.x, point.y});
+                std::array<D2D1_POINT_2F, 128> vertices;
+                auto remaining = line.subspan(1);
+                while (!remaining.empty()) {
+                    const size_t count = std::min(remaining.size(), vertices.size());
+                    std::ranges::transform(remaining.first(count), vertices.begin(), [](auto point) {
+                        return D2D1::Point2F(point.x, point.y);
+                    });
+                    sink->AddLines(vertices.data(), static_cast<UINT32>(count));
+                    remaining = remaining.subspan(count);
+                }
                 const bool closed = command.primitive != DrawPrimitive::polyline;
                 sink->EndFigure(closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
                 if (FAILED(sink->Close())) return false;

@@ -467,6 +467,7 @@ bool App::startBuiltInPlugin(const PluginDefinition& definition, std::string& er
         error = "Unsupported built-in visualizer: " + definition.id;
     }
     if (!attached) return false;
+    window_->setVisualizerOptionsAvailable(true);
     const uint32_t sampleRate = sampleRate_.load(std::memory_order_acquire);
     oscilloscope_.setSampleRate(sampleRate);
     artVisualizer_.setSampleRate(sampleRate);
@@ -638,6 +639,7 @@ const PluginDefinition* App::activeBuiltInDefinition() const {
 }
 
 void App::detachBuiltInViews() {
+    if (window_) window_->setVisualizerOptionsAvailable(false);
     oscilloscope_.detach();
     artVisualizer_.detach();
     campfire_.detach();

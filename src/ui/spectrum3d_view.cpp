@@ -5,6 +5,8 @@
 #include "core/utf.h"
 #include "ui/borderless_strip.h"
 #include "ui/overlay_font.h"
+#include "ui/visualizer_menu.h"
+#include "ui/visualizer_window.h"
 
 #include <windowsx.h>
 
@@ -18,6 +20,8 @@ namespace vizrack {
 namespace {
 
 constexpr UINT_PTR kRefreshTimer = 0x5350;
+constexpr UINT_PTR kWheelSaveTimer = 0x5351;
+constexpr UINT kWheelSaveDelayMs = 180;
 constexpr UINT kPaletteCommand = 700;
 constexpr UINT kRotationCommand = 720;  // 12 yaw presets
 constexpr UINT kTiltCommand = 740;
@@ -41,20 +45,11 @@ const ViewPreset kViewPresets[] = {
 constexpr float kDragDegreesPerPixel = 0.4f;
 constexpr int kWheelPerspectiveStep = 5;
 
-void appendValueMenu(HMENU parent, const wchar_t* label, UINT commandBase, int currentValue) {
-    HMENU values = CreatePopupMenu();
-    for (int value = 0; value <= 100; value += 10) {
-        AppendMenuW(values, MF_STRING | (value == currentValue ? MF_CHECKED : 0),
-                    commandBase + static_cast<UINT>(value / 10),
-                    std::to_wstring(value).c_str());
-    }
-    AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(values), label);
-}
-
 // Preset menu of angles in degrees: first, first + step, ... first + (count - 1) * step.
 void appendAngleMenu(HMENU parent, const wchar_t* label, UINT commandBase, float current,
                      int first, int step, int count) {
     HMENU values = CreatePopupMenu();
+    if (!values) return;
     for (int index = 0; index < count; ++index) {
         const int degrees = first + index * step;
         const bool checked = std::abs(current - static_cast<float>(degrees)) < 0.5f;
@@ -62,18 +57,11 @@ void appendAngleMenu(HMENU parent, const wchar_t* label, UINT commandBase, float
                     commandBase + static_cast<UINT>(index),
                     (std::to_wstring(degrees) + L"\u00B0").c_str());
     }
-    AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(values), label);
-}
-
-float elapsedSeconds(std::chrono::steady_clock::time_point& previous) {
-    const auto now = std::chrono::steady_clock::now();
-    if (previous.time_since_epoch().count() == 0) {
-        previous = now;
-        return 1.0f / 60.0f;
+    const auto angle = std::format(L"{:.1f}°", current);
+    const auto caption = std::vformat(trw(Str::MenuSettingValue), std::make_wformat_args(label, angle));
+    if (!AppendMenuW(parent, MF_POPUP, reinterpret_cast<UINT_PTR>(values), caption.c_str())) {
+        DestroyMenu(values);
     }
-    const float elapsed = std::chrono::duration<float>(now - previous).count();
-    previous = now;
-    return std::clamp(elapsed, 1.0f / 240.0f, 1.0f / 15.0f);
 }
 
 } // namespace
@@ -101,28 +89,9 @@ bool Spectrum3dView::attach(HINSTANCE instance, HWND parent, std::string& error)
         error = "Failed to initialize built-in 3D spectrum graphics.";
         return false;
     }
-    WNDCLASSEXW windowClass{};
-    windowClass.cbSize = sizeof(windowClass);
-    windowClass.style = CS_HREDRAW | CS_VREDRAW;
-    windowClass.lpfnWndProc = windowProc;
-    windowClass.hInstance = instance;
-    windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    windowClass.lpszClassName = windowClass_;
-    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        error = "Failed to register the built-in 3D spectrum window: " +
-                formatWindowsError(GetLastError());
-        return false;
-    }
-    RECT client{};
-    GetClientRect(parent, &client);
-    hwnd_ = CreateWindowExW(0, windowClass_, nullptr,
-                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
-                            0, 0, client.right, client.bottom, parent, nullptr, instance, this);
-    if (!hwnd_) {
-        error = "Failed to create the built-in 3D spectrum window: " +
-                formatWindowsError(GetLastError());
-        return false;
-    }
+    hwnd_ = createVisualizerWindow(instance, parent, windowClass_, windowProc, this,
+                                   "3D spectrum", error);
+    if (!hwnd_) return false;
     lastUpdate_ = std::chrono::steady_clock::now();
     if (!SetTimer(hwnd_, kRefreshTimer, 16, nullptr)) {
         error = "Failed to start the built-in 3D spectrum refresh timer.";
@@ -134,6 +103,7 @@ bool Spectrum3dView::attach(HINSTANCE instance, HWND parent, std::string& error)
 }
 
 void Spectrum3dView::detach() {
+    if (wheelSaveAt_) saveOptions();
     if (hwnd_) {
         KillTimer(hwnd_, kRefreshTimer);
         DestroyWindow(hwnd_);
@@ -145,9 +115,7 @@ void Spectrum3dView::detach() {
 }
 
 void Spectrum3dView::resize(int width, int height) {
-    if (!hwnd_) return;
-    SetWindowPos(hwnd_, nullptr, 0, 0, std::max(0, width), std::max(0, height),
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+    resizeVisualizerWindow(hwnd_, width, height);
 }
 
 void Spectrum3dView::setSampleRate(uint32_t sampleRate) noexcept {
@@ -165,7 +133,7 @@ void Spectrum3dView::updateSamples() {
     auto left = engine_.inputLeft();
     auto right = engine_.inputRight();
     const size_t count = ring_.popPlanar(left.data(), right.data(), left.size());
-    engine_.update(count, elapsedSeconds(lastUpdate_));
+    engine_.update(count, boundedFrameSeconds(lastUpdate_));
     presenter_.refresh(hwnd_, lastUpdate_);
 }
 
@@ -180,7 +148,8 @@ void Spectrum3dView::drawOverlay(HDC dc, float width, float height) const {
     Gdiplus::Font smallFont = overlaySmallFont();
     Gdiplus::SolidBrush bright(Gdiplus::Color(220, 225, 242, 247));
     Gdiplus::SolidBrush dim(Gdiplus::Color(145, 158, 181, 191));
-    const std::wstring styleName = fromUtf8(std::string(info.styleName));
+    const auto styleName = overlayCaps(trw(style_ == 0 ? Str::PluginNameSpectrum3d
+                                                       : Str::PluginNameJoyDivision));
     graphics.DrawString(styleName.c_str(), -1, &title, {18.0f, 14.0f}, &bright);
     const std::wstring status = fromUtf8(std::string(info.colors.name));
     Gdiplus::StringFormat right;
@@ -189,8 +158,7 @@ void Spectrum3dView::drawOverlay(HDC dc, float width, float height) const {
                             overlayTextWidth(graphics, status, smallFont) + 48.0f <= width;
     graphics.DrawString(status.c_str(), -1, &smallFont,
                         {width - 18.0f, statusFits ? 16.0f : 39.0f}, &right, &dim);
-    const float footerTop = drawOverlayFooter(graphics, smallFont, dim, width, height,
-                                              trw(Str::Spectrum3dTagline), trw(Str::HintRightClickOptions));
+    const float footerTop = drawOverlayHint(graphics, smallFont, dim, width, height);
     if (style_ == 0) {
         const std::wstring dragHint = trw(Str::HintDragRotate);
         graphics.DrawString(dragHint.c_str(), -1, &smallFont,
@@ -210,8 +178,16 @@ void Spectrum3dView::paint() {
 }
 
 void Spectrum3dView::notifyOptionsChanged() {
-    if (optionsChanged_) optionsChanged_(engine_.options(), presenter_.prefersGpu());
+    saveOptions();
     if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void Spectrum3dView::saveOptions() {
+    if (wheelSaveAt_) {
+        wheelSaveAt_ = 0;
+        KillTimer(hwnd_, kWheelSaveTimer);
+    }
+    if (optionsChanged_) optionsChanged_(engine_.options(), presenter_.prefersGpu());
 }
 
 void Spectrum3dView::endDrag() {
@@ -222,41 +198,32 @@ void Spectrum3dView::endDrag() {
 
 void Spectrum3dView::changePalette(int offset) {
     auto options = engine_.options();
-    options.palette = (options.palette + offset + builtin::Spectrum3dEngine::kPaletteCount) %
-                      builtin::Spectrum3dEngine::kPaletteCount;
+    options.palette = adjacentPalette<builtin::Spectrum3dEngine>(options.palette, offset);
     engine_.setOptions(options);
     notifyOptionsChanged();
 }
 
 void Spectrum3dView::showOptionsMenu(POINT point) {
-    if (point.x == -1 && point.y == -1) {
-        RECT rect{};
-        GetWindowRect(hwnd_, &rect);
-        point = {rect.left + 24, rect.top + 48};
-    }
     const auto options = engine_.options();
     HMENU menu = CreatePopupMenu();
-    HMENU palettes = CreatePopupMenu();
-    for (int index = 0; index < builtin::Spectrum3dEngine::kPaletteCount; ++index) {
-        const std::wstring label =
-            fromUtf8(std::string(builtin::Spectrum3dEngine::palette(index).name));
-        AppendMenuW(palettes, MF_STRING | (index == options.palette ? MF_CHECKED : 0),
-                    kPaletteCommand + index, label.c_str());
-    }
-    AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(palettes),
-                trw(Str::SpectrumMenuPalette).c_str());
-    // Groups are separated by menu separators, not nested menus: palette, then view
-    // presets and angle values, then the surface shape.
+    if (!menu) return;
+    PaletteSwatches swatches;
+    appendPaletteMenu<builtin::Spectrum3dEngine>(hwnd_, menu, kPaletteCommand, options.palette, swatches);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     if (style_ == 0) {
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-        for (size_t index = 0; index < std::size(kViewPresets); ++index) {
-            const auto& preset = kViewPresets[index];
-            const bool checked = std::abs(options.yaw - preset.yaw) < 0.5f &&
-                                 std::abs(options.pitch - preset.pitch) < 0.5f;
-            AppendMenuW(menu, MF_STRING | (checked ? MF_CHECKED : 0),
-                        kViewPresetCommand + static_cast<UINT>(index), trw(preset.label).c_str());
+        if (HMENU presets = CreatePopupMenu()) {
+            for (size_t index = 0; index < std::size(kViewPresets); ++index) {
+                const auto& preset = kViewPresets[index];
+                const bool perspectiveMatches = index != 0 ||
+                    options.perspective == Spectrum3dOptions{}.perspective;
+                const bool checked = perspectiveMatches && std::abs(options.yaw - preset.yaw) < 0.5f &&
+                                     std::abs(options.pitch - preset.pitch) < 0.5f;
+                AppendMenuW(presets, MF_STRING | (checked ? MF_CHECKED : 0),
+                            kViewPresetCommand + static_cast<UINT>(index), trw(preset.label).c_str());
+            }
+            if (!AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(presets),
+                             trw(Str::SpectrumViewPresets).c_str())) DestroyMenu(presets);
         }
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         appendAngleMenu(menu, trw(Str::SpectrumMenuRotation).c_str(), kRotationCommand,
                         options.yaw, -180, 30, 12);
         appendAngleMenu(menu, trw(Str::SpectrumMenuPitch).c_str(), kPitchCommand,
@@ -264,7 +231,6 @@ void Spectrum3dView::showOptionsMenu(POINT point) {
         appendValueMenu(menu, trw(Str::SpectrumMenuPerspective).c_str(), kPerspectiveCommand,
                         options.perspective);
     } else {
-        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
         appendValueMenu(menu, trw(Str::SpectrumMenuTilt).c_str(), kTiltCommand, options.tilt);
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -272,11 +238,13 @@ void Spectrum3dView::showOptionsMenu(POINT point) {
     appendValueMenu(menu, trw(Str::SpectrumMenuHeight).c_str(), kHeightCommand,
                     options.heightScale);
 
-    presenter_.appendMenu(menu);
-    const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                                        point.x, point.y, 0, hwnd_, nullptr);
-    DestroyMenu(menu);
-    if (presenter_.select(command)) {
+    appendVisualizerMenuFooter(menu, presenter_);
+    const UINT command = trackVisualizerOptions(hwnd_, menu, point);
+    if (selectVisualizerMenuFooter(presenter_, command, [this] {
+        Spectrum3dOptions defaults;
+        defaults.style = style_;
+        engine_.setOptions(defaults);
+    })) {
         notifyOptionsChanged();
         return;
     }
@@ -336,6 +304,10 @@ LRESULT Spectrum3dView::proc(UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
         case WM_TIMER:
             if (wParam == kRefreshTimer) { updateSamples(); return 0; }
+            if (wParam == kWheelSaveTimer) {
+                if (wheelSaveAt_ && GetTickCount64() >= wheelSaveAt_) saveOptions();
+                return 0;
+            }
             break;
         case WM_PAINT: paint(); return 0;
         case WM_ERASEBKGND: return 1;
@@ -372,10 +344,16 @@ LRESULT Spectrum3dView::proc(UINT message, WPARAM wParam, LPARAM lParam) {
         case WM_MOUSEWHEEL:
             if (style_ == 0) {
                 auto options = engine_.options();
-                options.perspective += (GET_WHEEL_DELTA_WPARAM(wParam) > 0 ? 1 : -1) *
-                                       kWheelPerspectiveStep;
+                const int delta = GET_WHEEL_DELTA_WPARAM(wParam);
+                if (delta == 0) return 0;
+                const int perspective = std::clamp(options.perspective +
+                    (delta > 0 ? kWheelPerspectiveStep : -kWheelPerspectiveStep), 0, 100);
+                if (perspective == options.perspective) return 0;
+                options.perspective = perspective;
                 engine_.setOptions(options);
-                notifyOptionsChanged();
+                InvalidateRect(hwnd_, nullptr, FALSE);
+                wheelSaveAt_ = GetTickCount64() + kWheelSaveDelayMs;
+                if (!SetTimer(hwnd_, kWheelSaveTimer, kWheelSaveDelayMs, nullptr)) saveOptions();
                 return 0;
             }
             break;
@@ -384,7 +362,7 @@ LRESULT Spectrum3dView::proc(UINT message, WPARAM wParam, LPARAM lParam) {
             showOptionsMenu({GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)});
             return 0;
         case WM_KEYDOWN:
-            if (wParam == VK_SPACE || wParam == VK_RIGHT || wParam == VK_UP) {
+            if (wParam == L'C' || wParam == VK_SPACE || wParam == VK_RIGHT || wParam == VK_UP) {
                 changePalette(1);
                 return 0;
             }
@@ -398,6 +376,7 @@ LRESULT Spectrum3dView::proc(UINT message, WPARAM wParam, LPARAM lParam) {
             break;
         case WM_GETDLGCODE: return DLGC_WANTARROWS | DLGC_WANTCHARS;
         case WM_NCDESTROY: {
+            if (wheelSaveAt_) saveOptions();
             const HWND destroyed = hwnd_;
             SetWindowLongPtrW(destroyed, GWLP_USERDATA, 0);
             hwnd_ = nullptr;

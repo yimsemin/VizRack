@@ -15,14 +15,12 @@ constexpr std::array<std::string_view, ArtVisualizerEngine::kSceneCount> kSceneN
     "PRISM TUNNEL", "PULSE MATRIX", "RADIANT BARS",
 };
 
-constexpr std::array<ArtPalette, ArtVisualizerEngine::kPaletteCount> kPalettes{{
-    {"HATSUNE MIKU", 0x060d18, 0x0c0519, 0x3aecd6, 0x6976ff, 0xf64daf},
-    {"AURORA", 0x031713, 0x071126, 0x59f19b, 0x37b9ff, 0xb66cff},
-    {"SUNSET", 0x210810, 0x10091f, 0xff5d73, 0xffa45b, 0xb36cff},
-    {"OCEAN",  0x031522, 0x02080f, 0x35d7ff, 0x3176ff, 0x4ff0c8},
-    {"MONO",   0x111418, 0x030405, 0xf2f5f7, 0xa6b0b8, 0x64707a},
-    {"EMBER",  0x1c0702, 0x080302, 0xffc04d, 0xff633d, 0xd83250},
-}};
+// Keep the original settings slots and append palettes introduced later.
+constexpr std::array kPaletteOrder{
+    PaletteId::hatsuneMiku, PaletteId::aurora, PaletteId::sunset, PaletteId::ocean,
+    PaletteId::mono, PaletteId::ember, PaletteId::steelBlue, PaletteId::neon, PaletteId::icefield,
+};
+static_assert(kPaletteOrder.size() == ArtVisualizerEngine::kPaletteCount);
 
 float finiteSample(float value) noexcept {
     return std::isfinite(value) ? value : 0.0f;
@@ -434,8 +432,8 @@ std::string_view ArtVisualizerEngine::sceneName(int scene) noexcept {
     return kSceneNames[static_cast<size_t>(std::clamp(scene, 0, kSceneCount - 1))];
 }
 
-ArtPalette ArtVisualizerEngine::palette(int paletteIndex) noexcept {
-    return kPalettes[static_cast<size_t>(std::clamp(paletteIndex, 0, kPaletteCount - 1))];
+const VisualizerPalette& ArtVisualizerEngine::palette(int paletteIndex) noexcept {
+    return visualizerPalette(kPaletteOrder[std::clamp(paletteIndex, 0, kPaletteCount - 1)]);
 }
 
 } // namespace vizrack::builtin

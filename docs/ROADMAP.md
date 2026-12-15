@@ -12,6 +12,10 @@
 
 ## Implemented
 
+- **Built-in visualizer settings.** Open options from View or the visualization,
+  restore the current view's defaults, and preview the shared palettes.
+  See [UI conventions](ARCHITECTURE.md#ui-conventions).
+
 - **GPU rendering.** All built-in views have independent GPU/CPU selection.
   See [rendering and fallback](ARCHITECTURE.md#gpu-rendering).
 

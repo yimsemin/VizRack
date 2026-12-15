@@ -36,6 +36,7 @@ public:
     HWND pluginParent() const noexcept { return pluginParent_; }
 
     void setSelectedPluginId(std::string pluginId);
+    void setVisualizerOptionsAvailable(bool available);
     void postCaptureStatus(const CaptureStatus& status);
     void setEditorResizeHandler(std::function<void(int, int)> handler);
     void setEditorConstraintHandler(
@@ -93,6 +94,7 @@ private:
     std::function<std::pair<int, int>(int, int)> editorConstraintHandler_;
     std::function<void(float)> editorScaleHandler_;
     bool externalResizeEnabled_{true};
+    bool visualizerOptionsAvailable_{false};
     bool closing_{false};
 };
 

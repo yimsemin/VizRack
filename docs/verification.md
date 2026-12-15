@@ -68,6 +68,100 @@ mean absolute RGB error was 0.24 for Campfire and 0.22–0.51 across all
 36 art scene/palette pairs. The same visible-window and hardware checks
 remain outstanding as for the spectrum baseline.
 
+## Direct2D allocation and wheel-save comparison
+
+Use the same Release x64 compiler and Direct2D device for both builds. Use a
+visible 960×540 window, GPU rendering and the same stereo tones at 48 kHz.
+Alternate the order over two runs per build.
+
+- Render 30 warm-up frames and capture 120 frames using the default
+  Direct2D hardware target. Count path geometries, gradient stop collections
+  and gradient brushes as they are created. Measure CPU-side elapsed time
+  through draw submission up to `EndDraw`. Capture the same final frame as
+  BGRA from each target and compare RGB channels.
+- Attach each real view with its overlay and original paint timer. Request
+  1 ms timer resolution in the harness, feed blocks of 480 frames, warm up
+  for one second, and count completed `WM_PAINT` calls over eight seconds.
+  Calculate process CPU consumption with `GetProcessTimes` and report
+  100% as one fully occupied logical processor. This paint rate is separate
+  from the monitor's scanout rate.
+- Send 180 alternating wheel inputs to Classic Cascade at 10 ms intervals.
+  Measure dispatch latency, completed paints and CPU over 2.35 seconds, and
+  count calls that successfully write real settings files to a local test
+  directory. Send one more input and detach immediately to verify the
+  final value is saved.
+
+Windows build 26300, i7-13700KF, MSVC 19.51. Values are ranges from the two runs.
+
+| Visible workload | Paints/s before → after | CPU % of one logical processor before → after |
+| --- | ---: | ---: |
+| Campfire | 25.0–25.6 → 25.4–25.9 | 9.2–12.9 → 6.6–9.0 |
+| Classic Cascade | 25.1–25.7 → 25.5–25.9 | 5.5–13.5 → 10.5–15.0 |
+| Classic Cascade with wheel input | 103.8 → 102.9–104.2 | 31.9–35.2 → 23.9–26.6 |
+
+Campfire made 2,280 gradient collections and 2,280 gradient brushes per
+120 measured frames before the change. Classic Cascade made 120 of each.
+Both reused those resources throughout the measured frames afterward. Path
+creation counts held at 3,360 and 7,034, respectively. Median submission time
+per frame went from 0.67–0.74 to 0.048–0.062 ms for Campfire and from
+0.100–0.102 to 0.049–0.054 ms for Classic Cascade. Classic Cascade's visible CPU
+measurements varied between runs. The wheel's 95th-percentile input handling
+time decreased from 2.65–2.69 to 0.06–0.12 ms and its writes decreased from
+180 to one. The detach check saved the final wheel setting in both builds.
+The Classic Cascade frame matched pixel for pixel. Campfire's mean absolute
+RGB difference was 0.038 on the 0–255 scale, with a maximum of 3.
+
+### Classic Cascade CPU follow-up
+
+Repeat the visible test without wheel input, keeping the current overlay
+identical for both renderers. Run each variant twice and pin the rendering
+thread to the same logical processor. After two seconds of warm-up, record
+seven seconds of successful GPU paints, process CPU time, and rendering-thread
+cycles from `QueryThreadCycleTime` around each paint.
+
+| Renderer | Paints/s | Process CPU % of one logical processor | Mean thread cycles per paint across runs |
+| --- | ---: | ---: | ---: |
+| Previous | 25.1–25.3 | 10.9–12.7 | 13.95 million |
+| Current | 24.9–25.3 | 13.8–18.1 | 13.05 million |
+
+The fixed-core runs used fewer rendering-thread cycles per paint with the
+current renderer while logging more process CPU time. Without affinity, the
+process CPU comparison moved in the opposite direction. These tests establish
+comparable paint rates, with no consistent improvement in Classic Cascade
+process CPU usage.
+
+## Spectrum analysis throughput
+
+Build the portable core for x64 Release. Link a standalone harness against
+`vizrack_builtin_core` and keep timing and signal generation outside the
+engine. For each of 44.1, 48 and 96 kHz, repeat a 1,600-frame block using
+`p = 2πi / sampleRate` for sample index `i` within the block.
+
+```text
+left  =  0.1 sin(440p) + 0.07 sin(1900p)
+right = -0.1 sin(440p) + 0.08 sin(16000p)
+```
+
+Warm both engines for 100 blocks. Measure 3,000 calls to Cumulative Spectrum's
+`ingest` and 12,000 calls to the 3D spectrum's `update` separately. Reuse the
+same input buffers, use the default animation step and exclude drawing from
+the timed loops. Alternate the order of the before/after runs. After timing,
+compare analyzed duration and band powers, and compare the point count and
+coordinate checksum of a 960×540 3D frame.
+
+On Windows build 26300, i7-13700KF, MSVC 19.51, the median elapsed times from
+five runs per build were:
+
+| Sample rate | Cumulative Spectrum | 3D spectrum |
+| --- | ---: | ---: |
+| 44.1 kHz | 156.40 → 96.99 ms | 98.09 → 91.95 ms |
+| 48 kHz | 155.01 → 98.39 ms | 99.13 → 91.18 ms |
+| 96 kHz | 188.51 → 105.95 ms | 96.46 → 89.23 ms |
+
+Analyzed durations, 3D point counts and coordinate checksums matched at all
+three rates. The largest absolute change in band power was (4.59 × 10⁻¹¹).
+These measurements cover engine throughput in isolation.
+
 ## Oscilloscope frame rate
 
 Use the real Win32 message loop and the view's own timer for this check.
@@ -101,10 +195,7 @@ On 2026-12-14, Windows build 26300, i7-13700KF and RTX 4060, the off-screen
 | Waveform | 7,197 | 7,197 | 119.94 |
 | History | 7,198 | 7,198 | 119.96 |
 
-Early six-second runs on the development build varied (58.16 waveform,
-108.90 history at 1080p). Ten-second repeats reached 120.01 and 120.00.
-The table uses the final code and the full 60-second interval. Physical
-120 Hz presentation remains [pending](ROADMAP.md#pending-verification).
+Physical 120 Hz presentation remains [pending](ROADMAP.md#pending-verification).
 
 ### Renderer coverage
 

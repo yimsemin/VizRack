@@ -5,6 +5,8 @@
 #include "core/utf.h"
 #include "ui/borderless_strip.h"
 #include "ui/overlay_font.h"
+#include "ui/visualizer_menu.h"
+#include "ui/visualizer_window.h"
 
 #include <windowsx.h>
 #include <shellapi.h>
@@ -53,7 +55,7 @@ constexpr std::array kReferences{
            L"https://aes.org/standards/AES75/"},
 };
 constexpr std::array kSourceLabels{
-    Str::CumulativeSpectrumScale, Str::CumulativeSpectrumPopularMusicSource,
+    Str::CumulativeSpectrumNoReference, Str::CumulativeSpectrumPopularMusicSource,
     Str::CumulativeSpectrumMusicNoiseSource,
 };
 constexpr std::array kGuides{
@@ -154,30 +156,11 @@ bool CumulativeSpectrumView::attach(HINSTANCE instance, HWND parent, std::string
         error = "Failed to initialize built-in cumulative spectrum graphics.";
         return false;
     }
-    WNDCLASSEXW windowClass{};
-    windowClass.cbSize = sizeof(windowClass);
-    windowClass.style = CS_HREDRAW | CS_VREDRAW;
-    windowClass.lpfnWndProc = windowProc;
-    windowClass.hInstance = instance;
-    windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    windowClass.lpszClassName = kWindowClass;
-    if (!RegisterClassExW(&windowClass) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
-        error = "Failed to register the built-in cumulative spectrum window: " +
-                formatWindowsError(GetLastError());
-        return false;
-    }
     left_.resize(ring_.capacity());
     right_.resize(ring_.capacity());
-    RECT client{};
-    GetClientRect(parent, &client);
-    hwnd_ = CreateWindowExW(0, kWindowClass, nullptr,
-                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS,
-                            0, 0, client.right, client.bottom, parent, nullptr, instance, this);
-    if (!hwnd_) {
-        error = "Failed to create the built-in cumulative spectrum window: " +
-                formatWindowsError(GetLastError());
-        return false;
-    }
+    hwnd_ = createVisualizerWindow(instance, parent, kWindowClass, windowProc, this,
+                                   "cumulative spectrum", error, 0);
+    if (!hwnd_) return false;
     ring_.discardOlderThan(0);
     if (!SetTimer(hwnd_, kRefreshTimer, 50, nullptr)) {
         error = "Failed to start the built-in cumulative spectrum refresh timer.";
@@ -205,9 +188,7 @@ void CumulativeSpectrumView::detach() {
 }
 
 void CumulativeSpectrumView::resize(int width, int height) {
-    if (!hwnd_) return;
-    SetWindowPos(hwnd_, nullptr, 0, 0, std::max(0, width), std::max(0, height),
-                 SWP_NOZORDER | SWP_NOACTIVATE);
+    resizeVisualizerWindow(hwnd_, width, height);
 }
 
 void CumulativeSpectrumView::setShowOverlay(bool show) {
@@ -242,7 +223,7 @@ void CumulativeSpectrumView::updateSamples() {
     }
 }
 
-void CumulativeSpectrumView::drawOverlay(HDC dc, float width) const {
+void CumulativeSpectrumView::drawOverlay(HDC dc, float width, float height) const {
     Gdiplus::Graphics graphics(dc);
     scaleOverlay(graphics, overlayScale(hwnd_));
     Gdiplus::Font title = overlayTitleFont();
@@ -251,13 +232,7 @@ void CumulativeSpectrumView::drawOverlay(HDC dc, float width) const {
     Gdiplus::SolidBrush dim(Gdiplus::Color(255, 164, 186, 202));
     const auto name = overlayCaps(trw(Str::PluginNameCumulativeSpectrum));
     graphics.DrawString(name.c_str(), -1, &title, {12.0f, 11.0f}, &bright);
-    const auto hint = trw(Str::HintRightClickOptions);
-    if (overlayTextWidth(graphics, name, title) + overlayTextWidth(graphics, hint, smallFont) + 48.0f <= width) {
-        Gdiplus::StringFormat right;
-        right.SetAlignment(Gdiplus::StringAlignmentFar);
-        graphics.DrawString(hint.c_str(), -1, &smallFont,
-                            {width - 12.0f, 14.0f}, &right, &dim);
-    }
+    drawOverlayHint(graphics, smallFont, dim, width, height);
 }
 
 void CumulativeSpectrumView::drawReadout(
@@ -272,19 +247,19 @@ void CumulativeSpectrumView::drawReadout(
     const auto seconds = static_cast<uint64_t>(engine_.seconds() + 1e-9);
     const auto elapsed = std::format(L"{:02}:{:02}:{:02}", seconds / 3600,
                                      seconds / 60 % 60, seconds % 60);
-    const auto time = std::vformat(trw(Str::CumulativeSpectrumTime), std::make_wformat_args(elapsed));
-    graphics.DrawString(time.c_str(), -1, &title, {12.0f, 36.0f}, &text);
-
     const auto status = trw(engine_.paused() ? Str::CumulativeSpectrumPaused
                             : engine_.hasData() ? Str::CumulativeSpectrumRunning
                                                 : Str::CumulativeSpectrumWaiting);
+    const auto statusTime = std::vformat(trw(Str::CumulativeSpectrumStatusTime),
+                                         std::make_wformat_args(status, elapsed));
     Gdiplus::StringFormat right;
     right.SetAlignment(Gdiplus::StringAlignmentFar);
     const float lineHeight = smallFont.GetHeight(&graphics) + 2.0f;
-    const float statusWidth = overlayTextWidth(graphics, status, smallFont);
-    const bool statusFits = overlayTextWidth(graphics, time, title) + statusWidth + 36.0f <= width;
-    graphics.DrawString(status.c_str(), -1, &smallFont,
-                        {width - 12.0f, statusFits ? 38.0f : 60.0f}, &right, &muted);
+    const auto titleName = overlayCaps(trw(Str::PluginNameCumulativeSpectrum));
+    const bool statusFits = !showOverlay_ || overlayTextWidth(graphics, titleName, title) +
+                            overlayTextWidth(graphics, statusTime, smallFont) + 36.0f <= width;
+    graphics.DrawString(statusTime.c_str(), -1, &smallFont,
+                        {width - 12.0f, statusFits ? 14.0f : 37.0f}, &right, &muted);
     if (!plot.visible) return;
 
     const size_t levelStep = plot.levelY[1] - plot.levelY[0] >= lineHeight ? 1 : 2;
@@ -340,45 +315,53 @@ void CumulativeSpectrumView::drawReadout(
         source = std::vformat(trw(Str::CumulativeSpectrumTrackLoading), std::make_wformat_args(pendingTrackName_));
     } else if (reference_ == Reference::track) {
         source = std::vformat(trw(Str::CumulativeSpectrumTrackSource), std::make_wformat_args(referenceTrackName_));
-    } else {
+    } else if (reference_ != Reference::none) {
         source = trw(kSourceLabels[static_cast<size_t>(reference_)]);
     }
     Gdiplus::StringFormat label;
     label.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
     label.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
     Gdiplus::SolidBrush amber(Gdiplus::Color(255, 255, 199, 133));
-    const auto scaleLabel = trw(Str::CumulativeSpectrumShareScale);
-    const float scaleWidth = overlayTextWidth(graphics, scaleLabel, smallFont);
-    const bool showScale = !loadingTrack && reference_ != Reference::none && statusFits &&
-                           overlayTextWidth(graphics, source, smallFont) + scaleWidth + 36.0f <= width;
-    const float reservedWidth = !statusFits ? statusWidth : showScale ? scaleWidth : 0.0f;
-    const float sourceWidth = width - 36.0f - reservedWidth;
-    if (sourceWidth > 0.0f) {
-        graphics.DrawString(source.c_str(), -1, &smallFont, {12.0f, 60.0f, sourceWidth, lineHeight},
-                            &label, loadingTrack || reference_ == Reference::none ? &muted : &amber);
-    }
-    if (showScale) {
-        graphics.DrawString(scaleLabel.c_str(), -1, &smallFont,
-                            {width - 12.0f, 60.0f}, &right, &muted);
-    }
-    float predictionX = 12.0f;
-    const float legendY = plot.top - lineHeight - 4.0f;
-    if (engine_.showLive()) {
-        const auto liveLabel = trw(Str::CumulativeSpectrumLive);
-        const Gdiplus::SolidBrush live(Gdiplus::Color(0xFF000000u | Engine::kLiveColor.rgb));
-        graphics.DrawString(liveLabel.c_str(), -1, &smallFont, {12.0f, legendY}, &live);
-        predictionX += overlayTextWidth(graphics, liveLabel, smallFont) + 12.0f;
-    }
+    const auto liveLabel = engine_.showLive() ? trw(Str::CumulativeSpectrumLive) : std::wstring{};
+    const Gdiplus::SolidBrush live(Gdiplus::Color(0xFF000000u | Engine::kLiveColor.rgb));
+    const Gdiplus::SolidBrush prediction(Gdiplus::Color(0xFF000000u | Engine::kPredictionColor.rgb));
+    std::wstring predictionLabel;
     if (engine_.hasFrequencyResponse()) {
-        const auto predictionLabel = targetName_.empty()
+        predictionLabel = targetName_.empty()
             ? std::vformat(trw(Str::CumulativeSpectrumFrLegend), std::make_wformat_args(responseName_))
             : std::vformat(trw(Str::CumulativeSpectrumFrLegendTarget),
                            std::make_wformat_args(responseName_, targetName_));
-        const Gdiplus::SolidBrush prediction(Gdiplus::Color(0xFF000000u | Engine::kPredictionColor.rgb));
-        graphics.DrawString(predictionLabel.c_str(), -1, &smallFont,
-                            {predictionX, legendY, width - predictionX - 12.0f, lineHeight},
-                            &label, &prediction);
     }
+    if (source.empty() && liveLabel.empty() && predictionLabel.empty()) return;
+
+    const float legendY = statusFits ? 38.0f : 62.0f;
+    float x = 12.0f;
+    const auto prefix = trw(Str::CumulativeSpectrumLegend);
+    graphics.DrawString(prefix.c_str(), -1, &smallFont, {x, legendY}, &muted);
+    x += overlayTextWidth(graphics, prefix, smallFont) + 4.0f;
+    const std::wstring separator = L" / ";
+    const float separatorWidth = overlayTextWidth(graphics, separator, smallFont);
+    bool hasLegendItem = false;
+    const auto drawLegendItem = [&](const std::wstring& item, const Gdiplus::Brush& brush,
+                                    float reserve) {
+        const float gap = hasLegendItem ? separatorWidth : 0.0f;
+        const float itemWidth = std::min(overlayTextWidth(graphics, item, smallFont),
+                                         width - 12.0f - x - reserve - gap);
+        if (item.empty() || itemWidth <= 0.0f) return;
+        if (hasLegendItem) {
+            graphics.DrawString(separator.c_str(), -1, &smallFont, {x, legendY}, &muted);
+            x += separatorWidth;
+        }
+        graphics.DrawString(item.c_str(), -1, &smallFont, {x, legendY, itemWidth, lineHeight}, &label, &brush);
+        x += itemWidth;
+        hasLegendItem = true;
+    };
+    const float liveWidth = liveLabel.empty() ? 0.0f
+        : overlayTextWidth(graphics, liveLabel, smallFont) + separatorWidth;
+    const float predictionWidth = predictionLabel.empty() ? 0.0f : 65.0f + separatorWidth;
+    drawLegendItem(source, loadingTrack ? muted : amber, liveWidth + predictionWidth);
+    drawLegendItem(liveLabel, live, predictionWidth);
+    drawLegendItem(predictionLabel, prediction, 0.0f);
 }
 
 void CumulativeSpectrumView::drawBandDetails(
@@ -468,7 +451,7 @@ void CumulativeSpectrumView::paint() {
     presenter_.paintFrame(hwnd_, overlayScale(hwnd_), true,
         [&](HDC dc, float width, float height) {
             drawReadout(dc, plot, width);
-            if (showOverlay_) drawOverlay(dc, width);
+            if (showOverlay_) drawOverlay(dc, width, height);
             drawBandDetails(dc, plot, width, height);
         },
         [&](float width, float height, builtin::DrawList& list) {
@@ -573,11 +556,6 @@ void CumulativeSpectrumView::importFrequencyResponse(bool withTarget) {
 }
 
 void CumulativeSpectrumView::showOptionsMenu(POINT point) {
-    if (point.x == -1 && point.y == -1) {
-        RECT rect{};
-        GetWindowRect(hwnd_, &rect);
-        point = {rect.left + 24, rect.top + 48};
-    }
     HMENU menu = CreatePopupMenu();
     if (!menu) return;
     AppendMenuW(menu, MF_STRING, kPauseCommand,
@@ -604,12 +582,17 @@ void CumulativeSpectrumView::showOptionsMenu(POINT point) {
     }
     appendSourceGroup(menu, Str::CumulativeSpectrumGuideMenu, kGuides,
                       kGuideBase, kGuideSourceBase, static_cast<UINT>(engine_.regionGuide()));
-    presenter_.appendMenu(menu);
-    const UINT command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y,
-                                        0, hwnd_, nullptr);
-    DestroyMenu(menu);
+    appendVisualizerMenuFooter(menu, presenter_);
+    const UINT command = trackVisualizerOptions(hwnd_, menu, point);
     if (!hwnd_) return;
-    if (presenter_.select(command)) {
+    if (selectVisualizerMenuFooter(presenter_, command, [this] {
+        trackWorker_.request_stop();
+        reference_ = Reference::popularMusic;
+        referenceTrackName_.clear();
+        responseName_.clear();
+        targetName_.clear();
+        engine_.restoreDisplayDefaults();
+    })) {
         if (rendererChanged_) rendererChanged_(presenter_.prefersGpu());
     } else if (command == kPauseCommand) {
         updateSamples();

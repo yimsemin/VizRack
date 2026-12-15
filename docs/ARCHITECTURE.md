@@ -90,17 +90,15 @@ fails to compile; a `test_main.cpp` case checks every `Str` is non-empty in both
 languages. Format placeholders are `std::format`-style (`{}`) composed with
 `std::vformat`, so a translation can reorder arguments. A diagnostic is
 English-only: the UI localizes just the MessageBox title and shows the English
-detail beneath it. Every built-in visualizer's overlay caption (title, tagline,
-control hint) is localized the same way; the one exception is a scene/palette
-name read from `src/builtin/` engine state, which stays English because the
-core has no `core/i18n` dependency to draw from.
+detail beneath it. Localized captions can include a portable engine's canonical
+preset name or an official product or work name as data.
 
 The string rules to follow when adding UI text are in `AGENTS.md` ▸ Localization.
 
 ## UI conventions
 
-The menu bar is `File` (Exit only) · `View` (output device, always-on-top,
-borderless, opacity, language) · `Plug-in` (the catalog) · `Help` — the
+The menu bar is `File` (Exit only) · `View` (visualizer options, output device,
+always-on-top, borderless, opacity, language) · `Plug-in` (the catalog) · `Help` — the
 conventional Windows grouping, so Exit lives in File rather than mixed into a
 settings catch-all. The borderless window has no bar; its right-click / F10 /
 Alt context menu is the `View` popup with Exit spliced onto the end for that
@@ -115,22 +113,27 @@ folder pickers, and a link to the install page.
 Built-in overlay text uses the GDI+ fonts `overlayTitleFont()` and
 `overlaySmallFont()` from `src/ui/overlay_font.h`. They use the Windows system
 font Segoe UI at 18 and 16 logical pixels, respectively, and scale with the
-window DPI. The oscilloscope uses the same helpers. Footer captions wrap when
-space is tight, and cumulative spectrum labels use the scaled chart coordinates.
+window DPI. The options hint sits at the bottom right, and Cumulative Spectrum
+labels use the scaled chart coordinates.
 Pass stylized titles through `overlayCaps()`. `Settings::showOverlayText`
 (View ▸ Show overlay text) controls each view's `drawOverlay` call, which draws
 captions such as the title and control hint. Chart labels and readouts drawn
 with the visualization stay visible.
 
-Every setting of a built-in visualizer (scene, palette, style, sensitivity, view angle, …)
-is reachable through its right-click menu, so `Str::HintRightClickOptions` is the single
-hint every engine shows. A mouse gesture may change the same value directly — Classic
+The canvas right-click menu and **View ▸ Visualizer options…** open the same
+built-in options. The latter also appears in the borderless window menu. The
+menu starts with visualizer-specific controls and ends with **Rendering** and
+**Restore default options**. Restoring defaults applies to the current
+visualizer. Cumulative Spectrum keeps the measured audio and pause state, and
+has a separate **Clear analysis history** command. The shared options hint is
+`Str::HintRightClickOptions`. A mouse gesture may change the same value directly — Classic
 Cascade turns with a left drag (`WM_LBUTTONDOWN` captures the mouse, `WM_MOUSEMOVE` feeds
-yaw/pitch into the engine, `WM_LBUTTONUP` persists) and the wheel changes its perspective —
-but the menu always offers the same value. Rhythm Ripple's left click drops one extra ripple
+yaw/pitch into the engine, `WM_LBUTTONUP` persists). The wheel changes perspective immediately
+and saves the latest value after 180 ms of wheel inactivity or on teardown.
+The menu offers the same controls. Rhythm Ripple's left click drops one extra ripple
 at the cursor (`dropRippleAt`) — an action, not a setting. Elsewhere a left click only moves
-keyboard focus to the view (`WM_LBUTTONDOWN` → `SetFocus`), and Art Visualizer's keyboard shortcuts
-(`Space`, arrows, `1`–`6`, `C`) are unchanged.
+keyboard focus to the view (`WM_LBUTTONDOWN` → `SetFocus`). `C` cycles through
+the same alphabetical order as the palette menu in each view that offers palettes.
 
 ## Audio capture and recovery
 
@@ -154,11 +157,10 @@ official URL and an optional `inspiration` string. Discovery checks only the
 selected definition's saved location and search locations, then validates AMD64
 PE, marker and VST3 factory data.
 
-A non-empty `inspiration` ("Inspired by …") marks a homage built-in. It is drawn
-under the visualizer's own overlay text on activation and listed under Help ▸
-Credits, which also carries the note that those names stay with their owners
-and outside VizRack's MIT License. `builtin-joydivision` is currently the only
-such entry.
+A non-empty `inspiration` identifies the artist or work credited by a built-in.
+The localized credit appears in the overlay and under Help ▸ Credits, which
+also notes that the credited names stay with their owners and outside VizRack's
+MIT License.
 
 The `Plug-in` menu-bar label is static (`Str::MenuPlugin`) — it used to show
 live activation status ("Plug-in: searching" / the active name), but that
@@ -172,7 +174,7 @@ without needing a per-plugin special case in the menu-bar label itself.
 
 The first catalog entry remains `builtin-oscilloscope`, so a fresh portable data
 folder always starts without an external dependency. `builtin-art-visualizer`
-adds six switchable scenes and six palettes. `builtin-campfire` adds a dedicated
+adds six switchable scenes and uses the shared palettes. `builtin-campfire` adds a dedicated
 procedural flame whose natural motion continues without audio. Beat transients change
 flame height without widening its base, high frequencies emit rising embers, and stars
 share one celestial rotation axis and leave fading elliptical trails in the same
@@ -194,18 +196,26 @@ All built-ins use `DrawListPresenter`. Each saves its GPU preference in
 Direct2D failure replays the same frame through GDI+ until GPU retry or
 reattachment. Both paths apply the same DPI scale to the cumulative spectrum
 plot, with readouts and hover labels drawn separately from optional captions.
+The Direct2D renderer keeps bounded gradient brush caches per render target
+and sends path vertices in batches. See [the rendering benchmark](verification.md#direct2d-allocation-and-wheel-save-comparison).
+
+### Refresh rates
 
 Art, Campfire and both cascade views target 30 FPS, dropping to 15 after
 eight consecutive paints above 33 ms and recovering after 30 below 25 ms.
-Their audio timer continues at 16 ms. Star Guitar and Rhythm Ripple invalidate
-on their 16 ms timers. Cumulative Spectrum checks for new data every 50 ms.
+Their audio timer continues at 16 ms. Star Guitar and Rhythm Ripple request a
+paint every 16 ms (about 60 updates per second). Cumulative Spectrum polls
+audio every 50 ms (20 times per second) and repaints on changes. Timer
+intervals and target rates describe frame requests. The display, message
+loop, and renderer determine delivered frames.
 
-Oscilloscope waveform and history share a renderer and FPS selection.
+Oscilloscope waveform and history share the renderer setting and
+15 / 30 / 60 / 120 FPS selection. The default is 60 FPS.
 Direct2D uses immediate presentation. At 120 FPS a pacing thread posts
 at most one pending refresh to the UI thread every 8.33 ms, bypassing the
 10 ms minimum of SetTimer. The UI thread reads audio and paints. Changing
 rates or destroying the window stops and joins the thread. The other three
-rates use window timers. See [frame-rate verification](https://github.com/yimsemin/VizRack/blob/main/docs/verification.md#oscilloscope-frame-rate).
+rates use window timers. See [frame-rate verification](verification.md#oscilloscope-frame-rate).
 
 ### Spectrum views
 
@@ -220,7 +230,7 @@ inside a centred plot box, with the outer band edges held flat on the baseline, 
 crest-to-trough contrast curve and a deterministic per-slice pen tremble (`JOY
 DIVISION`). Style is fixed per catalog entry. Both styles read the
 `depth` and `heightScale` knobs (normalized 0–100, `50` is the reference look) and the
-six-palette choice through their own response curves. `joydivision` adds `tilt`;
+shared palette through their own color treatments. `joydivision` adds `tilt`;
 Classic Cascade is an orbit camera with float `yaw` (degrees, wrapped to (-180, 180]),
 `pitch` (clamped to [-90, 90]) and `perspective` (0–100, camera distance), so any side of
 the surface, including from behind, can be shown. Slices draw farthest first and the

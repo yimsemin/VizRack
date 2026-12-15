@@ -28,6 +28,7 @@ constexpr UINT kCommandFollowDefault = 100;
 constexpr UINT kCommandAlwaysOnTop = 120;
 constexpr UINT kCommandBorderless = 121;
 constexpr UINT kCommandShowOverlayText = 122;
+constexpr UINT kCommandVisualizerOptions = 123;
 constexpr UINT kCommandExit = 130;
 constexpr UINT kCommandProjectPage = 140;
 constexpr UINT kCommandAbout = 141;
@@ -196,6 +197,9 @@ void MainWindow::createMenus() {
 
     AppendMenuW(deviceMenu_, MF_STRING, kCommandFollowDefault, trw(Str::MenuFollowDefault).c_str());
     AppendMenuW(deviceMenu_, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(viewMenu_, MF_STRING | (visualizerOptionsAvailable_ ? MF_ENABLED : MF_GRAYED),
+                kCommandVisualizerOptions, trw(Str::MenuVisualizerOptions).c_str());
+    AppendMenuW(viewMenu_, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(viewMenu_, MF_POPUP, reinterpret_cast<UINT_PTR>(deviceMenu_),
                 trw(Str::MenuOutputDevice).c_str());
     AppendMenuW(viewMenu_, MF_SEPARATOR, 0, nullptr);
@@ -308,14 +312,16 @@ void MainWindow::showContextMenu(POINT point) {
     rebuildDeviceMenu();
     refreshViewMenuChecks();
     // The menu bar is hidden while borderless, so this is the only route to
-    // Exit; splice it onto the View popup for the call and detach it again
-    // (RemoveMenu, not DeleteMenu — fileMenu_ still owns the item).
+    // Exit; add it to the View popup for the call and remove it before
+    // dispatching a command that could open another menu or rebuild this menu.
     const int exitPosition = GetMenuItemCount(viewMenu_);
     AppendMenuW(viewMenu_, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(viewMenu_, MF_STRING, kCommandExit, trw(Str::MenuExit).c_str());
-    TrackPopupMenu(viewMenu_, TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
+    const UINT command = TrackPopupMenu(viewMenu_, TPM_RETURNCMD | TPM_RIGHTBUTTON,
+                                        point.x, point.y, 0, hwnd_, nullptr);
     RemoveMenu(viewMenu_, exitPosition + 1, MF_BYPOSITION);
     RemoveMenu(viewMenu_, exitPosition, MF_BYPOSITION);
+    if (command) handleCommand(command);
 }
 
 void MainWindow::applyWindowOptions() {
@@ -440,6 +446,14 @@ void MainWindow::setSelectedPluginId(std::string pluginId) {
     updateWindowTitle();
 }
 
+void MainWindow::setVisualizerOptionsAvailable(bool available) {
+    visualizerOptionsAvailable_ = available;
+    if (viewMenu_) {
+        EnableMenuItem(viewMenu_, kCommandVisualizerOptions,
+                       MF_BYCOMMAND | (available ? MF_ENABLED : MF_GRAYED));
+    }
+}
+
 void MainWindow::postCaptureStatus(const CaptureStatus& status) {
     auto copy = std::make_unique<CaptureStatus>(status);
     if (!hwnd_ || !PostMessageW(hwnd_, kCaptureStatusMessage, 0,
@@ -526,8 +540,9 @@ void MainWindow::showCreditsDialog() {
     std::wstring text = trw(Str::CreditsIntro) + L"\n";
     for (const auto& definition : pluginCatalog()) {
         if (definition.inspiration.empty()) continue;
+        const auto source = fromUtf8(definition.inspiration);
         text += L"\n" + localizedPluginName(definition) + L"\n" +
-                fromUtf8(definition.inspiration) + L"\n";
+                std::vformat(trw(Str::InspiredBy), std::make_wformat_args(source)) + L"\n";
     }
     MessageBoxW(hwnd_, text.c_str(), trw(Str::MenuCredits).c_str(), MB_OK);
 }
@@ -567,6 +582,13 @@ void MainWindow::handleCommand(UINT command) {
         settings_.opacityPercent = kOpacityValues[command - kCommandOpacityBase];
         applyWindowOptions();
         notifySettingsChanged();
+    } else if (command == kCommandVisualizerOptions) {
+        if (visualizerOptionsAvailable_) {
+            if (const HWND view = GetWindow(pluginParent_, GW_CHILD)) {
+                SetFocus(view);
+                SendMessageW(view, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(view), -1);
+            }
+        }
     } else if (command == kCommandExit) {
         SendMessageW(hwnd_, WM_CLOSE, 0, 0);
     } else if (command == kCommandProjectPage) {

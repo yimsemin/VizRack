@@ -11,7 +11,10 @@
 
 #include <gdiplus.h>
 
+#include "core/i18n.h"
+
 #include <cwctype>
+#include <format>
 #include <string>
 
 namespace vizrack {
@@ -47,37 +50,28 @@ inline float overlayTextWidth(Gdiplus::Graphics& graphics, const std::wstring& t
     return bounds.Width;
 }
 
-inline float drawOverlayFooter(Gdiplus::Graphics& graphics, const Gdiplus::Font& font,
-                               const Gdiplus::Brush& brush, float width, float height,
-                               const std::wstring& tagline, const std::wstring& hint) {
+inline float drawOverlayHint(Gdiplus::Graphics& graphics, const Gdiplus::Font& font,
+                             const Gdiplus::Brush& brush, float width, float height) {
     constexpr float margin = 18.0f;
     const float line = font.GetHeight(&graphics) + 2.0f;
     const float hintY = height - line - 6.0f;
-    const float hintWidth = overlayTextWidth(graphics, hint, font);
-    const bool fits = overlayTextWidth(graphics, tagline, font) + hintWidth + 12.0f <= width - 2 * margin;
+    const auto hint = trw(Str::HintRightClickOptions);
     Gdiplus::StringFormat caption;
     caption.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
-    const float taglineWidth = width - 2 * margin - (fits ? hintWidth + 12.0f : 0.0f);
-    Gdiplus::RectF bounds;
-    graphics.MeasureString(tagline.c_str(), -1, &font, {0.0f, 0.0f, taglineWidth, 2 * line},
-                           &caption, &bounds);
-    const float taglineHeight = fits ? line : bounds.Height + 2.0f;
-    const float taglineY = fits ? hintY : hintY - taglineHeight;
-    graphics.DrawString(tagline.c_str(), -1, &font, {margin, taglineY, taglineWidth, taglineHeight},
-                        &caption, &brush);
     caption.SetFormatFlags(Gdiplus::StringFormatFlagsNoWrap);
     caption.SetAlignment(Gdiplus::StringAlignmentFar);
     graphics.DrawString(hint.c_str(), -1, &font, {margin, hintY, width - 2 * margin, line},
                         &caption, &brush);
-    return taglineY;
+    return hintY;
 }
 
 inline void drawOverlayInspiration(Gdiplus::Graphics& graphics, const Gdiplus::Font& font,
                                    const Gdiplus::Brush& brush, const std::wstring& text,
                                    float width, float y) {
+    const auto credit = std::vformat(trw(Str::InspiredBy), std::make_wformat_args(text));
     Gdiplus::StringFormat caption;
     caption.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
-    graphics.DrawString(text.c_str(), -1, &font,
+    graphics.DrawString(credit.c_str(), -1, &font,
                         {18.0f, y, width - 36.0f, 2 * font.GetHeight(&graphics) + 2.0f},
                         &caption, &brush);
 }

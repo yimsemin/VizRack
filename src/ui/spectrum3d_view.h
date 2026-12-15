@@ -44,6 +44,7 @@ private:
     void drawOverlay(HDC dc, float width, float height) const;
     void changePalette(int offset);
     void notifyOptionsChanged();
+    void saveOptions();
     void showOptionsMenu(POINT screenPoint);
     void endDrag();
 
@@ -58,6 +59,7 @@ private:
     OptionsChangedCallback optionsChanged_;
     bool showOverlay_{true};
     bool dragging_{false};
+    ULONGLONG wheelSaveAt_{};
     POINT lastDragPoint_{};
 };
 

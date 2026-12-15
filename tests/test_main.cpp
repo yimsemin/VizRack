@@ -180,6 +180,17 @@ void testSettings(const std::filesystem::path& directory) {
         CHECK(json.find("\"schemaVersion\": 1") != std::string::npos);
     }
 
+    // The palette choices appended to the original six slots survive a save and reload.
+    original.artPalette = 6;
+    original.spectrum3dPalette = 7;
+    original.joyDivisionPalette = 8;
+    CHECK(vizrack::saveSettings(path, original, error));
+    const auto extendedPalettes = vizrack::loadSettings(path);
+    CHECK(extendedPalettes.loaded);
+    CHECK(extendedPalettes.value.artPalette == 6);
+    CHECK(extendedPalettes.value.spectrum3dPalette == 7);
+    CHECK(extendedPalettes.value.joyDivisionPalette == 8);
+
     const auto damaged = directory / L"damaged.json";
     {
         std::ofstream output(damaged, std::ios::binary);
@@ -211,6 +222,15 @@ void testSettings(const std::filesystem::path& directory) {
 void testPluginCatalogAndStorage(const std::filesystem::path& directory) {
     const auto& catalog = vizrack::pluginCatalog();
     CHECK(!catalog.empty());
+    constexpr std::array<std::string_view, 8> builtInOrder{
+        "builtin-oscilloscope", "builtin-art-visualizer", "builtin-campfire", "builtin-spectrum3d",
+        "builtin-rhythmripple", "builtin-cumulative-spectrum", "builtin-joydivision", "builtin-starguitar",
+    };
+    CHECK(catalog.size() >= builtInOrder.size());
+    if (catalog.size() >= builtInOrder.size()) {
+        CHECK(std::ranges::equal(std::span(catalog).first(builtInOrder.size()), builtInOrder,
+                                {}, &vizrack::PluginDefinition::id));
+    }
     std::set<std::string> ids;
     for (const auto& item : catalog) {
         CHECK(!item.id.empty());
@@ -256,7 +276,7 @@ void testPluginCatalogAndStorage(const std::filesystem::path& directory) {
     if (joyDivision) {
         CHECK(joyDivision->kind == vizrack::PluginKind::builtIn);
         CHECK(joyDivision->displayName == "Joy Division");
-        CHECK(joyDivision->inspiration == "Inspired by Joy Division");
+        CHECK(joyDivision->inspiration == "Joy Division");
         CHECK(joyDivision->installUrl.empty());
         CHECK(joyDivision->searchLocations.empty());
     }
@@ -266,7 +286,7 @@ void testPluginCatalogAndStorage(const std::filesystem::path& directory) {
         CHECK(starGuitar->kind == vizrack::PluginKind::builtIn);
         CHECK(starGuitar->displayName == "Star Guitar");
         CHECK(starGuitar->inspiration ==
-              "Inspired by The Chemical Brothers / Michel Gondry's \"Star Guitar\"");
+              "The Chemical Brothers / Michel Gondry · \"Star Guitar\"");
         CHECK(starGuitar->installUrl.empty());
         CHECK(starGuitar->searchLocations.empty());
     }
@@ -453,6 +473,30 @@ void checkDrawList(const vizrack::builtin::DrawList& drawList) {
             CHECK(command.points.count >= minimum);
         }
     }
+}
+
+void testSharedVisualizerPalettes() {
+    using namespace vizrack::builtin;
+    constexpr std::array<std::string_view, 6> originalArt{
+        "HATSUNE MIKU", "AURORA", "SUNSET", "OCEAN", "MONO", "EMBER",
+    };
+    constexpr std::array<std::string_view, 6> originalSpectrum{
+        "STEEL BLUE", "NEON", "EMBER", "AURORA", "ICEFIELD", "MONO",
+    };
+    for (int index = 0; index < static_cast<int>(originalArt.size()); ++index) {
+        CHECK(ArtVisualizerEngine::palette(index).name == originalArt[index]);
+        CHECK(Spectrum3dEngine::palette(index).name == originalSpectrum[index]);
+    }
+    std::set<const VisualizerPalette*> art;
+    std::set<const VisualizerPalette*> spectrum;
+    for (int index = 0; index < kVisualizerPaletteCount; ++index) {
+        art.insert(&ArtVisualizerEngine::palette(index));
+        spectrum.insert(&Spectrum3dEngine::palette(index));
+    }
+    CHECK(art.size() == kVisualizerPaletteCount);
+    CHECK(spectrum == art);
+    CHECK(spectrum.contains(&visualizerPalette(PaletteId::hatsuneMiku)));
+    CHECK(visualizerPalette(PaletteId::hatsuneMiku).name == "HATSUNE MIKU");
 }
 
 void testArtVisualizerCore() {
@@ -1237,6 +1281,25 @@ void testCumulativeSpectrum() {
     CHECK(!engine.hasData());
     engine.ingest(std::span(left).first(hop), std::span(right).first(hop), rate);
     CHECK(engine.hasData());
+
+    // Independent tones use different bins and channel gains. Each band
+    // receives half of the power of its channel, regardless of channel order.
+    for (size_t i = 0; i < count; ++i) {
+        const double phase = 2.0 * std::numbers::pi * static_cast<double>(i) / rate;
+        left[i] = static_cast<float>(0.5 * std::sin(375.0 * phase));
+        right[i] = static_cast<float>(0.25 * std::sin(1500.0 * phase));
+    }
+    engine.reset();
+    engine.ingest(left, right, rate);
+    const auto stereo = engine.meanBandPowers();
+    CHECK(std::abs(stereo[12] - 0.0625) < 1e-6);
+    CHECK(std::abs(stereo[18] - 0.015625) < 1e-6);
+    engine.reset();
+    engine.ingest(right, left, rate);
+    const auto swapped = engine.meanBandPowers();
+    for (size_t band = 0; band < stereo.size(); ++band) {
+        CHECK(std::abs(swapped[band] - stereo[band]) < 1e-7);
+    }
 }
 
 void testCumulativeSpectrumLive() {
@@ -1394,6 +1457,22 @@ void testCumulativeSpectrumFrequencyResponse() {
     CHECK(!engine.buildFrame(620.0f, 420.0f, output).predictedDb[lowerBand]);
     engine.clearFrequencyResponse();
     CHECK(!engine.hasFrequencyResponse());
+
+    engine.ingest(tone, tone, rate);
+    engine.setPaused(true);
+    engine.setShowLive(false);
+    engine.setRegionGuide(vizrack::builtin::SpectrumRegionGuide::none);
+    CHECK(engine.setFrequencyResponse(deviation));
+    const auto analyzedSeconds = engine.seconds();
+    const auto analyzedPowers = engine.meanBandPowers();
+    engine.restoreDisplayDefaults();
+    CHECK(engine.showLive());
+    CHECK(engine.regionGuide() == vizrack::builtin::SpectrumRegionGuide::harley);
+    CHECK(!engine.hasFrequencyResponse());
+    CHECK(engine.paused());
+    CHECK(engine.seconds() == analyzedSeconds);
+    CHECK(engine.meanBandPowers() == analyzedPowers);
+    CHECK(engine.buildFrame(620.0f, 420.0f, output).referenceDb == before.referenceDb);
 }
 
 void testCumulativeSpectrumReferences() {
@@ -1422,7 +1501,10 @@ void testCumulativeSpectrumReferences() {
     }
     engine.ingest(tone, tone, 48000);
     const auto comparison = engine.displayPowers();
-    const double audioTotal = std::accumulate(comparison.audio.begin(), comparison.audio.end(), 0.0);
+    double audioTotal = 0.0;
+    for (size_t band = 0; band < research.size(); ++band) {
+        if (research[band] > 0.0) audioTotal += comparison.audio[band];
+    }
     const double referenceTotal = std::accumulate(comparison.reference.begin(), comparison.reference.end(), 0.0);
     CHECK(audioTotal > 0.99);
     CHECK(std::abs(audioTotal - referenceTotal) < 1e-12);
@@ -1453,6 +1535,19 @@ void testCumulativeSpectrumReferences() {
                command.x < plot.left + 19.0f * bandWidth;
     });
     CHECK(bar == output.commands().end());
+
+    engine.reset();
+    for (size_t i = 0; i < tone.size(); ++i) {
+        const double phase = 2.0 * std::numbers::pi * static_cast<double>(i) / 48000.0;
+        tone[i] = static_cast<float>(0.1 * std::sin(23.4375 * phase) +
+                                    0.2 * std::sin(750.0 * phase) + 0.1 * std::sin(17000.0 * phase));
+    }
+    engine.ingest(tone, tone, 48000);
+    const auto full = engine.buildFrame(620.0f, 420.0f, output);
+    CHECK(full.audioDb.front() && *full.audioDb.front() > -30.0);
+    CHECK(full.audioDb.back() && *full.audioDb.back() > -30.0);
+    CHECK(full.liveDb.front() && full.liveDb.back());
+    CHECK(!full.referenceDb.front() && !full.referenceDb.back());
 
     engine.reset();
     engine.ingest(tone, tone, 8000);
@@ -1686,6 +1781,26 @@ void testSpectrum3dCore() {
     for (int frame = 0; frame < 120; ++frame) fast.update(0, 1.0f / 60.0f);
     CHECK(std::abs(slow.frameInfo().fill - fast.frameInfo().fill) < 0.05f);
 
+    // A rate change on an already-used engine must update its band mapping.
+    Spectrum3dEngine fresh;
+    engine.reset();
+    engine.setOptions({});
+    engine.setSampleRate(8000);
+    fresh.setSampleRate(8000);
+    std::ranges::copy(left, fresh.inputLeft().begin());
+    std::ranges::copy(right, fresh.inputRight().begin());
+    for (int frame = 0; frame < 20; ++frame) {
+        engine.update(left.size());
+        fresh.update(left.size());
+    }
+    DrawList freshList;
+    engine.buildFrame(960.0f, 540.0f, drawList);
+    fresh.buildFrame(960.0f, 540.0f, freshList);
+    CHECK(!freshList.points().empty());
+    CHECK(std::ranges::equal(drawList.points(), freshList.points(), [](auto a, auto b) {
+        return a.x == b.x && a.y == b.y;
+    }));
+
     engine.reset();
     CHECK(engine.frameInfo().fill == 0.0f);
     engine.buildFrame(800.0f, 600.0f, drawList);
@@ -1820,12 +1935,17 @@ void testI18n() {
     // The sync-delay value label is a format string: it must take exactly one
     // number in both languages.
     const int delayMs = 150;
+    const std::wstring artist = L"Joy Division";
     vizrack::setUiLanguage(UiLanguage::english);
     CHECK(std::vformat(vizrack::trw(Str::RhythmRippleSyncDelayValue), std::make_wformat_args(delayMs)) ==
           L"150 ms");
+    CHECK(std::vformat(vizrack::trw(Str::InspiredBy), std::make_wformat_args(artist)) ==
+          L"Inspired by Joy Division");
     vizrack::setUiLanguage(UiLanguage::korean);
     CHECK(std::vformat(vizrack::trw(Str::RhythmRippleSyncDelayValue), std::make_wformat_args(delayMs)) ==
-          L"150ms");
+          L"150 ms");
+    CHECK(std::vformat(vizrack::trw(Str::InspiredBy), std::make_wformat_args(artist)) ==
+          L"영감의 출처 · Joy Division");
 
     vizrack::setUiLanguage(UiLanguage::english);
     CHECK(vizrack::currentUiLanguage() == UiLanguage::english);
@@ -1853,6 +1973,7 @@ int main() {
     testPluginPaths(directory);
     testRing();
     testLatestAudioBatch();
+    testSharedVisualizerPalettes();
     testArtVisualizerCore();
     testCampfireCore();
     testStarGuitarCore();

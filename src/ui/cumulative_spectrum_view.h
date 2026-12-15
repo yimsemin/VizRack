@@ -32,7 +32,7 @@ private:
 
     void updateSamples();
     void paint();
-    void drawOverlay(HDC dc, float width) const;
+    void drawOverlay(HDC dc, float width, float height) const;
     void drawReadout(HDC dc, const builtin::CumulativeSpectrumEngine::Plot& plot,
                      float width) const;
     void drawBandDetails(HDC dc, const builtin::CumulativeSpectrumEngine::Plot& plot,
