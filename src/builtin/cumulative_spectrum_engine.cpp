@@ -1,4 +1,5 @@
 #include "builtin/cumulative_spectrum_engine.h"
+#include "builtin/radix2_fft.h"
 
 #include <algorithm>
 #include <bit>
@@ -162,6 +163,13 @@ void CumulativeSpectrumEngine::reset() noexcept {
     bandSeconds_.fill(0.0);
 }
 
+void CumulativeSpectrumEngine::restoreDisplayDefaults() {
+    showLive_ = kDefaultShowLive;
+    regionGuide_ = kDefaultRegionGuide;
+    setReference(popularMusicReference());
+    clearFrequencyResponse();
+}
+
 void CumulativeSpectrumEngine::setPaused(bool paused) noexcept {
     if (paused_ == paused) return;
     paused_ = paused;
@@ -182,7 +190,7 @@ void CumulativeSpectrumEngine::ingest(std::span<const float> left, std::span<con
         right_[filled_] = r;
         hopSquareSum_ += static_cast<double>(l) * l + static_cast<double>(r) * r;
         ++filled_;
-        if (filled_ % hop == 0) finishHop();
+        if (filled_ == hop || filled_ == window_.size()) finishHop();
     }
 }
 
@@ -194,9 +202,7 @@ void CumulativeSpectrumEngine::finishHop() {
     }
     hopSquareSum_ = 0.0;
     if (filled_ < window_.size()) return;
-    std::array<double, kBandCount> powers{};
-    addChannelSpectrum(left_, powers);
-    addChannelSpectrum(right_, powers);
+    const auto powers = stereoBandPowers();
     latestPowers_ = powers;
     const double duration = static_cast<double>(overlapping_ ? hop : 2 * hop) / sampleRate_;
     seconds_ += duration;
@@ -210,34 +216,30 @@ void CumulativeSpectrumEngine::finishHop() {
     overlapping_ = true;
 }
 
-void CumulativeSpectrumEngine::addChannelSpectrum(std::span<const float> samples,
-                                                  std::array<double, kBandCount>& powers) {
-    const size_t size = samples.size();
-    for (size_t i = 0; i < size; ++i) real_[reversed_[i]] = samples[i] * window_[i];
-    std::fill(imag_.begin(), imag_.end(), 0.0f);
-    for (size_t span = 2; span <= size; span *= 2) {
-        const size_t half = span / 2;
-        const size_t step = size / span;
-        for (size_t base = 0; base < size; base += span) {
-            for (size_t j = 0; j < half; ++j) {
-                const size_t a = base + j;
-                const size_t b = a + half;
-                const float c = cosine_[j * step];
-                const float s = sine_[j * step];
-                const float real = real_[b] * c - imag_[b] * s;
-                const float imag = real_[b] * s + imag_[b] * c;
-                real_[b] = real_[a] - real;
-                imag_[b] = imag_[a] - imag;
-                real_[a] += real;
-                imag_[a] += imag;
-            }
-        }
+CumulativeSpectrumEngine::BandPowers CumulativeSpectrumEngine::stereoBandPowers() noexcept {
+    const size_t size = window_.size();
+    for (size_t i = 0; i < size; ++i) {
+        const size_t bin = reversed_[i];
+        real_[bin] = left_[i] * window_[i];
+        imag_[bin] = right_[i] * window_[i];
     }
+    radix2Fft(real_, imag_, cosine_, sine_);
+
+    // For Z = FFT(L + iR), averaging |Z[k]|² and |Z[-k]|² gives
+    // |FFT(L)[k]|² + |FFT(R)[k]|², even for opposite-phase channels.
+    const double scale = powerScale_ * 0.5;
+    const auto squaredMagnitude = [this](size_t bin) {
+        const double re = real_[bin];
+        const double im = imag_[bin];
+        return re * re + im * im;
+    };
+    BandPowers powers{};
     for (const auto& share : shares_) {
-        const double real = real_[share.bin];
-        const double imag = imag_[share.bin];
-        powers[share.band] += (real * real + imag * imag) * powerScale_ * share.weight;
+        const size_t mirror = share.bin == 0 ? 0 : size - share.bin;
+        const double power = squaredMagnitude(share.bin) + squaredMagnitude(mirror);
+        powers[share.band] += power * scale * share.weight;
     }
+    return powers;
 }
 
 CumulativeSpectrumEngine::BandPowers CumulativeSpectrumEngine::meanBandPowers() const noexcept {
@@ -262,17 +264,19 @@ CumulativeSpectrumEngine::BandPowers CumulativeSpectrumEngine::alignToReference(
     double audioTotal = 0.0;
     double coveredReferenceShare = 0.0;
     for (size_t band = 0; band < kBandCount; ++band) {
-        if (reference[band] == 0.0 || bandSeconds_[band] < seconds_) {
+        if (bandSeconds_[band] < seconds_) {
             powers[band] = 0.0;
             continue;
         }
+        if (reference[band] == 0.0) continue;
         audioTotal += powers[band];
         coveredReferenceShare += reference[band];
     }
-    // Anchor audio to the fixed reference share over the bands measured
-    // throughout the session, including when the input's bandwidth changes.
-    if (audioTotal > 0.0) {
-        for (auto& power : powers) power = power / audioTotal * coveredReferenceShare;
+    // Derive the gain from overlapping bands, then apply it to all measured bands.
+    const double peak = *std::max_element(powers.begin(), powers.end());
+    if (audioTotal > 0.0 || peak > 0.0) {
+        const double gain = audioTotal > 0.0 ? coveredReferenceShare / audioTotal : 1.0 / peak;
+        for (auto& power : powers) power *= gain;
     }
     return powers;
 }
@@ -322,8 +326,8 @@ CumulativeSpectrumEngine::Plot CumulativeSpectrumEngine::buildFrame(
     output.reset();
     output.addVerticalGradient(0, 0, width, height, color(0x101C2A), color(0x0A111B));
     const auto regions = frequencyRegions(regionGuide_);
-    const float footer = regions.empty() ? 33.0f : 53.0f;
-    const float top = showLive_ || hasFrequencyResponse() ? 114.0f : 94.0f;
+    const float footer = regions.empty() ? 56.0f : 76.0f;
+    constexpr float top = 94.0f;
     Plot plot{width >= 240.0f && height >= 176.0f, 56.0f, top, width - 20.0f, height - footer};
     if (!plot.visible) return plot;
     const float chartWidth = plot.right - plot.left;

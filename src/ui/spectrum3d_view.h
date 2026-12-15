@@ -1,9 +1,7 @@
 #pragma once
 
-#include "builtin/draw_list.h"
 #include "builtin/spectrum3d_engine.h"
-#include "ui/gdi_back_buffer.h"
-#include "ui/gdi_draw_list_renderer.h"
+#include "ui/draw_list_presenter.h"
 
 #include <chrono>
 #include <functional>
@@ -21,7 +19,7 @@ class StereoFrameRing;
 // values as presets plus a view reset.
 class Spectrum3dView {
 public:
-    using OptionsChangedCallback = std::function<void(const Spectrum3dOptions&)>;
+    using OptionsChangedCallback = std::function<void(const Spectrum3dOptions&, bool)>;
 
     Spectrum3dView(StereoFrameRing& ring, int style);
     ~Spectrum3dView();
@@ -29,7 +27,7 @@ public:
     Spectrum3dView(const Spectrum3dView&) = delete;
     Spectrum3dView& operator=(const Spectrum3dView&) = delete;
 
-    void configure(Spectrum3dOptions options, OptionsChangedCallback callback);
+    void configure(Spectrum3dOptions options, bool gpu, OptionsChangedCallback callback);
     bool attach(HINSTANCE instance, HWND parent, std::string& error);
     void detach();
     void resize(int width, int height);
@@ -46,6 +44,7 @@ private:
     void drawOverlay(HDC dc, float width, float height) const;
     void changePalette(int offset);
     void notifyOptionsChanged();
+    void saveOptions();
     void showOptionsMenu(POINT screenPoint);
     void endDrag();
 
@@ -55,13 +54,12 @@ private:
     const wchar_t* windowClass_;
     HWND hwnd_{};
     builtin::Spectrum3dEngine engine_;
-    builtin::DrawList drawList_;
-    GdiDrawListRenderer renderer_;
-    GdiBackBuffer backBuffer_;
+    DrawListPresenter presenter_;
     std::chrono::steady_clock::time_point lastUpdate_{};
     OptionsChangedCallback optionsChanged_;
     bool showOverlay_{true};
     bool dragging_{false};
+    ULONGLONG wheelSaveAt_{};
     POINT lastDragPoint_{};
 };
 

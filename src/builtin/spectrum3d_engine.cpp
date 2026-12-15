@@ -1,4 +1,5 @@
 #include "builtin/spectrum3d_engine.h"
+#include "builtin/radix2_fft.h"
 
 #include <algorithm>
 #include <array>
@@ -15,14 +16,12 @@ constexpr std::array<std::string_view, Spectrum3dEngine::kStyleCount> kStyleName
     "CLASSIC CASCADE", "JOY DIVISION",
 };
 
-constexpr std::array<Spectrum3dPalette, Spectrum3dEngine::kPaletteCount> kPalettes{{
-    {"MONOLITH", 0x05070c, 0x101725, 0xe6edf7, 0x59668a, 0x9fc4ff},
-    {"NEON",     0x0a0414, 0x1c0b33, 0x4bf5ff, 0x6b3bcf, 0xff5cb2},
-    {"EMBER",    0x0c0402, 0x2a1207, 0xffbf5a, 0x9c3e1d, 0xff6a3d},
-    {"AURORA",   0x03120f, 0x0a2822, 0x76f0b2, 0x2f7f79, 0x9c6cff},
-    {"ICEFIELD", 0x040a12, 0x0f2740, 0xd0ecff, 0x40709e, 0x82d6ff},
-    {"MONO",     0x0a0a0a, 0x1f1f1f, 0xf5f5f5, 0x6b6b6b, 0xb2b2b2},
-}};
+// Keep the original settings slots and append palettes introduced later.
+constexpr std::array kPaletteOrder{
+    PaletteId::steelBlue, PaletteId::neon, PaletteId::ember, PaletteId::aurora,
+    PaletteId::icefield, PaletteId::mono, PaletteId::hatsuneMiku, PaletteId::sunset, PaletteId::ocean,
+};
+static_assert(kPaletteOrder.size() == Spectrum3dEngine::kPaletteCount);
 
 float finiteSample(float value) noexcept {
     return std::isfinite(value) ? value : 0.0f;
@@ -126,8 +125,8 @@ std::string_view Spectrum3dEngine::styleName(int style) noexcept {
     return kStyleNames[static_cast<size_t>(std::clamp(style, 0, kStyleCount - 1))];
 }
 
-Spectrum3dPalette Spectrum3dEngine::palette(int index) noexcept {
-    return kPalettes[static_cast<size_t>(std::clamp(index, 0, kPaletteCount - 1))];
+const VisualizerPalette& Spectrum3dEngine::palette(int index) noexcept {
+    return visualizerPalette(kPaletteOrder[std::clamp(index, 0, kPaletteCount - 1)]);
 }
 
 void Spectrum3dEngine::ingest(size_t count) noexcept {
@@ -139,53 +138,44 @@ void Spectrum3dEngine::ingest(size_t count) noexcept {
     }
 }
 
+void Spectrum3dEngine::updateBandBins(uint32_t sampleRate) noexcept {
+    bandSampleRate_ = sampleRate;
+    const float rate = static_cast<float>(sampleRate);
+    const float nyquist = rate * 0.5f;
+    const float fMin = 40.0f;
+    const float fMax = std::min(18000.0f, nyquist * 0.98f);
+    const float ratio = fMax / fMin;
+    const float bins = static_cast<float>(kFftSize) / rate;
+    size_t first = std::max<size_t>(1, static_cast<size_t>(fMin * bins));
+    for (size_t band = 0; band < kBandCount; ++band) {
+        const float f1 = fMin * std::pow(ratio, static_cast<float>(band + 1) /
+                                                    static_cast<float>(kBandCount));
+        const size_t next = std::max<size_t>(1, static_cast<size_t>(f1 * bins));
+        bandBins_[band] = {first, std::min(std::max(first + 1, next), kFftSize / 2)};
+        first = next;
+    }
+}
+
 void Spectrum3dEngine::computeSpectrum() noexcept {
     for (size_t i = 0; i < kFftSize; ++i) {
         const size_t source = (sampleWrite_ + i) % kFftSize;
         real_[bitReverse_[i]] = sampleWindow_[source] * hann_[i];
         imag_[bitReverse_[i]] = 0.0f;
     }
-    for (size_t span = 2; span <= kFftSize; span <<= 1) {
-        const size_t half = span >> 1;
-        const size_t step = kFftSize / span;
-        for (size_t base = 0; base < kFftSize; base += span) {
-            for (size_t j = 0; j < half; ++j) {
-                const float wc = twiddleCos_[j * step];
-                const float ws = twiddleSin_[j * step];
-                const size_t a = base + j;
-                const size_t b = a + half;
-                const float tr = real_[b] * wc - imag_[b] * ws;
-                const float ti = real_[b] * ws + imag_[b] * wc;
-                real_[b] = real_[a] - tr;
-                imag_[b] = imag_[a] - ti;
-                real_[a] += tr;
-                imag_[a] += ti;
-            }
-        }
-    }
-    const float rate = static_cast<float>(sampleRate_.load(std::memory_order_acquire));
-    const float nyquist = rate * 0.5f;
-    const float fMin = 40.0f;
-    const float fMax = std::min(18000.0f, nyquist * 0.98f);
-    const float ratio = fMax / fMin;
+    radix2Fft(real_, imag_, twiddleCos_, twiddleSin_);
+    const uint32_t sampleRate = sampleRate_.load(std::memory_order_acquire);
+    if (sampleRate != bandSampleRate_) updateBandBins(sampleRate);
     for (size_t band = 0; band < kBandCount; ++band) {
-        const float f0 = fMin * std::pow(ratio, static_cast<float>(band) /
-                                                    static_cast<float>(kBandCount));
-        const float f1 = fMin * std::pow(ratio, static_cast<float>(band + 1) /
-                                                    static_cast<float>(kBandCount));
-        const float bins = static_cast<float>(kFftSize) / rate;
-        size_t k0 = std::max<size_t>(1, static_cast<size_t>(f0 * bins));
-        size_t k1 = std::max(k0 + 1, static_cast<size_t>(f1 * bins));
-        k1 = std::min(k1, kFftSize / 2);
+        const auto [first, end] = bandBins_[band];
         float peak = 0.0f;
         double sum = 0.0;
-        for (size_t k = k0; k < k1; ++k) {
+        for (size_t k = first; k < end; ++k) {
             const float magnitude = std::sqrt(real_[k] * real_[k] + imag_[k] * imag_[k]) *
                                     (2.0f / static_cast<float>(kFftSize));
             peak = std::max(peak, magnitude);
             sum += magnitude;
         }
-        const float mean = static_cast<float>(sum / static_cast<double>(std::max<size_t>(1, k1 - k0)));
+        const float mean = static_cast<float>(sum / static_cast<double>(end - first));
         const float magnitude = 0.5f * peak + 0.5f * mean;
         const float db = 20.0f * std::log10(magnitude + 1e-6f);
         bands_[band] = std::clamp((db + 84.0f) / 64.0f, 0.0f, 1.0f);
@@ -265,6 +255,7 @@ uint32_t Spectrum3dEngine::saltFromFront(size_t depth) const noexcept {
 
 void Spectrum3dEngine::drawClassicCascade(DrawList& output, float width, float height) {
     const auto colors = palette(options_.palette);
+    const auto farRidge = lerpRgb(colors.bottom, colors.secondary, 0.70f);
     const size_t span = static_cast<size_t>(10 + options_.depth * 40 / 100);
     const size_t count = std::clamp(span, size_t{2}, historyCount_);
     const float ampScale = 0.40f + 0.011f * static_cast<float>(options_.heightScale);
@@ -312,7 +303,7 @@ void Spectrum3dEngine::drawClassicCascade(DrawList& output, float width, float h
         const float zt = static_cast<float>(line) / 6.0f;
         const Point a = project(0.0f, 0.0f, zt);
         const Point b = project(1.0f, 0.0f, zt);
-        output.addLine(a.x, a.y, b.x, b.y, color(colors.horizon, 20), 1.0f);
+        output.addLine(a.x, a.y, b.x, b.y, color(colors.top, 20), 1.0f);
     }
 
     // Filled surface strips between consecutive time slices, back-to-front, so the trail
@@ -335,8 +326,8 @@ void Spectrum3dEngine::drawClassicCascade(DrawList& output, float width, float h
             scratch_.push_back(project(t, sliceBack[band], ztBack));
         }
         const auto range = output.appendPoints(scratch_);
-        const uint32_t fillRgb = lerpRgb(colors.background,
-                                         lerpRgb(colors.ridgeFar, colors.ridgeNear, fade), 0.85f);
+        const uint32_t fillRgb = lerpRgb(colors.bottom,
+                                         lerpRgb(farRidge, colors.primary, fade), 0.85f);
         output.addFillPolygon(range, color(fillRgb, clampAlpha(55.0f + 160.0f * fade)));
     }
 
@@ -352,8 +343,8 @@ void Spectrum3dEngine::drawClassicCascade(DrawList& output, float width, float h
             scratch_.push_back(project(t, slice[band], zt));
         }
         const auto range = output.appendPoints(scratch_);
-        const uint32_t rgb = depth == 0 ? colors.accent
-                                        : lerpRgb(colors.ridgeFar, colors.ridgeNear, fade);
+        const uint32_t rgb = depth == 0 ? colors.tertiary
+                                        : lerpRgb(farRidge, colors.primary, fade);
         output.addPolyline(range, color(rgb, clampAlpha(35.0f + 175.0f * fade)),
                            depth == 0 ? 2.2f : 0.7f + 1.1f * fade, false);
     }
@@ -404,9 +395,9 @@ void Spectrum3dEngine::drawJoyDivision(DrawList& output, float width, float heig
         scratch_.push_back({centerX + halfWidth, rowY + wiggle + 8.0f});
         scratch_.push_back({centerX - halfWidth, rowY + wiggle + 8.0f});
         const auto range = output.appendPoints(scratch_);
-        output.addFillPolygon(range, color(colors.background));
+        output.addFillPolygon(range, color(colors.bottom));
         // No depth fade: every ridge is drawn at full strength, only occlusion gives depth.
-        const uint32_t lineRgb = depth == 0 ? colors.accent : colors.ridgeNear;
+        const uint32_t lineRgb = depth == 0 ? colors.tertiary : colors.primary;
         output.addPolyline({range.offset, static_cast<uint32_t>(kJoyResolution)},
                            color(lineRgb, 235), depth == 0 ? 1.6f : 1.0f, false);
     }
@@ -420,10 +411,10 @@ void Spectrum3dEngine::buildFrame(float width, float height, DrawList& output) {
     const auto colors = palette(options_.palette);
     if (options_.style == 1) {
         output.addVerticalGradient(0.0f, 0.0f, width, height,
-                                   color(colors.background), color(colors.background));
+                                   color(colors.bottom), color(colors.bottom));
     } else {
         output.addVerticalGradient(0.0f, 0.0f, width, height,
-                                   color(colors.horizon), color(colors.background));
+                                   color(colors.top), color(colors.bottom));
     }
     if (historyCount_ < 2) return;
     if (options_.style == 1) {

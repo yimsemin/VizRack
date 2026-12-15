@@ -55,6 +55,7 @@ public:
                 uint32_t sampleRate, bool discontinuous = false);
     void setPaused(bool paused) noexcept;
     void reset() noexcept;
+    void restoreDisplayDefaults();
     void endInputSegment() noexcept;
     bool paused() const noexcept { return paused_; }
     bool hasData() const noexcept { return seconds_ > 0.0; }
@@ -86,8 +87,7 @@ private:
 
     void prepare(uint32_t sampleRate);
     void finishHop();
-    void addChannelSpectrum(std::span<const float> samples,
-                            std::array<double, kBandCount>& powers);
+    BandPowers stereoBandPowers() noexcept;
     BandPowers alignToReference(BandPowers powers, const BandPowers& reference) const noexcept;
     BandPowers predictSpectrum(const BandPowers& audio) const noexcept;
 
@@ -95,7 +95,9 @@ private:
     size_t filled_{};
     bool overlapping_{};
     bool paused_{};
-    bool showLive_{true};
+    static constexpr bool kDefaultShowLive = true;
+    static constexpr auto kDefaultRegionGuide = SpectrumRegionGuide::harley;
+    bool showLive_{kDefaultShowLive};
     double hopSquareSum_{};
     double seconds_{};
     double powerScale_{};
@@ -107,7 +109,7 @@ private:
     std::optional<BandPowers> latestPowers_;
     std::optional<BandPowers> responseGains_;
     BandPowers reference_{popularMusicReference()};
-    SpectrumRegionGuide regionGuide_{SpectrumRegionGuide::harley};
+    SpectrumRegionGuide regionGuide_{kDefaultRegionGuide};
     std::array<bool, kBandCount> available_{};
 };
 

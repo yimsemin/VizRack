@@ -1,9 +1,7 @@
 #pragma once
 
 #include "builtin/campfire_engine.h"
-#include "builtin/draw_list.h"
-#include "ui/gdi_back_buffer.h"
-#include "ui/gdi_draw_list_renderer.h"
+#include "ui/draw_list_presenter.h"
 
 #include <chrono>
 #include <functional>
@@ -17,7 +15,7 @@ class StereoFrameRing;
 
 class CampfireView {
 public:
-    using OptionsChangedCallback = std::function<void(const CampfireOptions&)>;
+    using OptionsChangedCallback = std::function<void(const CampfireOptions&, bool)>;
 
     explicit CampfireView(StereoFrameRing& ring);
     ~CampfireView();
@@ -25,7 +23,7 @@ public:
     CampfireView(const CampfireView&) = delete;
     CampfireView& operator=(const CampfireView&) = delete;
 
-    void configure(CampfireOptions options, OptionsChangedCallback callback);
+    void configure(CampfireOptions options, bool gpu, OptionsChangedCallback callback);
     bool attach(HINSTANCE instance, HWND parent, std::string& error);
     void detach();
     void resize(int width, int height);
@@ -45,9 +43,7 @@ private:
     StereoFrameRing& ring_;
     HWND hwnd_{};
     builtin::CampfireEngine engine_;
-    builtin::DrawList drawList_;
-    GdiDrawListRenderer renderer_;
-    GdiBackBuffer backBuffer_;
+    DrawListPresenter presenter_;
     std::chrono::steady_clock::time_point lastUpdate_{};
     OptionsChangedCallback optionsChanged_;
     bool showOverlay_{true};

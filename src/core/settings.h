@@ -22,6 +22,12 @@ struct Settings {
     int oscilloscopeScalePercent{70};
     int oscilloscopeSmoothing{1};
     bool oscilloscopeHistoryMode{false};
+    bool oscilloscopeGpu{true};
+    bool starGuitarGpu{true};
+    bool rhythmRippleGpu{true};
+    bool cumulativeSpectrumGpu{true};
+    bool artGpu{true};
+    bool campfireGpu{true};
     int artScene{0};
     int artPalette{0};
     int campfireFlameResponse{20};
@@ -40,8 +46,10 @@ struct Settings {
     float spectrum3dYaw{30.0f};
     float spectrum3dPitch{22.5f};
     int spectrum3dPerspective{50};
+    bool spectrum3dGpu{true};
     int spectrum3dDepth{50};
     int spectrum3dHeight{50};
+    bool joyDivisionGpu{true};
     int joyDivisionPalette{0};
     int joyDivisionTilt{50};
     int joyDivisionDepth{50};

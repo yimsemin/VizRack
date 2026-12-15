@@ -5,7 +5,7 @@ shared loopback (monitoring only — never a render client, never changes the
 default device) and feeds stereo float32 to one selected built-in visualizer or
 one whitelisted visualization VST3. VST audio output is discarded.
 
-Windows x64 only. GDI/GDI+ for rendering. No AppData/registry — all state lives in
+Windows x64 only. Direct2D and GDI/GDI+ for rendering. No AppData/registry — all state lives in
 the `data/` folder next to the EXE.
 
 `mvmeter2` is a **plug-in catalog id** (TBProAudio mvMeter2) — never rename a
@@ -28,11 +28,11 @@ is standard C++20 with **no** Windows, GDI/GDI+, WASAPI, VST3, DOM, filesystem,
 logging or app-lifetime dependency — a future web build compiles it to WebAssembly,
 so never add a JS/TS copy of an engine.
 
-- `src/ui/` owns Win32 input, menus, timers, overlay text and GDI+ translation. It
+- `src/ui/` owns Win32 input, menus, timers, overlay text and renderer translation. It
   feeds samples and renders the resulting `DrawList`; it must not re-implement a
   scene formula.
 - Changing a `DrawPrimitive` is a cross-renderer contract change: `draw_list.*`,
-  the GDI+ renderer and the core tests move in one commit.
+  both Windows renderers and the core tests move in one commit.
 - Normalize invalid persisted options inside `setOptions` so every adapter behaves
   the same. Engines take bounded sample batches, do no I/O, and reuse their
   buffers — no steady-state per-frame heap growth (there are regression tests).
@@ -44,22 +44,28 @@ component context: `docs/ARCHITECTURE.md`.
 
 ## Localization
 
-English and Korean. Every user-facing string in `src/ui/`, `src/app.cpp`
-and `src/main.cpp` resolves through `core/i18n` — add a
-`VIZRACK_STR(Id, "English", "한국어")` row to `src/core/i18n_strings.inc` and use
-`trw(Str::Id)` / `tr`. Never write a raw user-facing `L"..."` in a menu, dialog,
-overlay or the window title — this includes each built-in visualizer's overlay
-caption (its title, tagline and control hint), which are equally in scope: reuse
-`Str::HintRightClickOptions` ("RIGHT CLICK: OPTIONS") for that hint instead of
-inventing a new string per engine — every built-in visualizer's own state
-(scene, palette, style, sensitivity, …) is set through its right-click menu, so
-this is the one hint every engine needs. Diagnostics
-(logger and `error`/status strings from `src/core`, `src/platform`, `src/vst`)
-stay English. The one exception is scene/palette names sourced from `src/builtin/`
-engine code (e.g. art visualizer scene names, spectrum3d style/palette names) —
-those stay English because they live in the portable core, which must not depend
-on `core/i18n` (see the portability boundary above). Mechanism:
-`docs/ARCHITECTURE.md` ▸ Localization.
+- **Translate interface copy.** Commands, options, descriptive visualizer titles,
+  hints, statuses and dialogs in `src/ui/`, `src/app.cpp` and
+  `src/main.cpp` use `VIZRACK_STR(Id, "English", "한국어")` in
+  `src/core/i18n_strings.inc` and resolve through `trw(Str::Id)` / `tr`.
+  Reuse the same string ID wherever the same title or command appears. Use
+  `Str::HintRightClickOptions` for the canvas hint.
+- **Keep preset names in English.** A name that identifies an authored scene,
+  style, or color palette comes from `src/builtin/` and uses the same name
+  in menus and on-screen status in both languages. For example, the option
+  category “색상 팔레트” is translated and the choice “HATSUNE MIKU” is English.
+  The title of a built-in tool follows the interface or proper-name rule even
+  when its engine style has a similarly worded preset name.
+- **Keep official names, units and user data verbatim.** Use a single official
+  spelling for product, artist, work, organization and standard names across
+  languages. Localize the surrounding text. Keep Hz, kHz, dB and ms consistent,
+  including the space after a number (for example, `150 ms`). Preserve names
+  supplied by Windows or the user, including device names and file names.
+- **Keep diagnostics in English.** Logs and reported error details from
+  `src/core`, `src/platform` and `src/vst` stay English. Localize the dialog
+  title and any user instructions.
+
+See [Localization](docs/ARCHITECTURE.md#localization) for the mechanism.
 
 `README.md` is canonical. `README.ko.md` mirrors only the sections its own header
 lists — when you change one of those sections, update `README.ko.md` in the same
@@ -93,15 +99,18 @@ When adding a new built-in visualizer, follow the
   `src/ui/overlay_font.h` — never a locally declared `Gdiplus::Font`. Wrap a
   stylized title (a plugin display name drawn in caps) with `overlayCaps()`.
 - **Overlay strings**: every caption goes through `core/i18n` (see Localization
-  above) — reuse the shared hint strings where the control scheme matches.
+  above). Show the tool name, relevant state, attribution and control hints.
+  Reuse the shared hint strings where the control scheme matches.
 - **Overlay visibility**: keep a `showOverlay_` member (default `true`), a
   `setShowOverlay(bool)` setter, and skip the `drawOverlay` call in `paint()`
   when it is false, so `Settings::showOverlayText` (View ▸ Show overlay text)
   can hide it. Wire the setter into `App::applyOverlayVisibility`.
-- **Right-click sets visualizer state**: every per-visualizer setting (scene,
-  palette, sensitivity, view angle, …) is reachable through its right-click
-  menu. A direct-manipulation gesture (e.g. dragging to rotate) is an extra way
-  to change the same value, never the only way.
+- **One options menu per visualizer**: canvas right-click and View ▸ Visualizer
+  options open the same menu. Put tool controls first and finish with the
+  shared Rendering and Restore default options items. Use the shared palette
+  menu for color choices and show the current selection. Give a data action
+  such as Clear analysis history its own label and keep it near related
+  controls. Any setting changed by a gesture must also be reachable in the menu.
 - **Register the engine**: add one row to the "Code ownership" table in
   `docs/BUILTIN_VISUALIZER_CORE.md` — that table is the single place the
   engine list is written down (see "The portability boundary" above), so this
@@ -120,7 +129,7 @@ future: error, warning and info alike.
 
 No UI, DSP or serialization framework for what the standard library and Win32
 already cover. Settings are hand-written JSON in `core/settings.cpp`. Optimize only
-against a measurement.
+against a [repeatable measurement](docs/verification.md#rendering-comparison).
 
 Local audio reference materials live in the Git-ignored `local-reference/`
 folder at the project root. Keep the files and their names out of Git.

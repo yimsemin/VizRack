@@ -25,12 +25,14 @@ add_library(vizrack_builtin_core STATIC
     src/builtin/draw_list.h
     src/builtin/oscilloscope_engine.cpp
     src/builtin/oscilloscope_engine.h
+    src/builtin/radix2_fft.h
     src/builtin/rhythm_ripple_engine.cpp
     src/builtin/rhythm_ripple_engine.h
     src/builtin/spectrum3d_engine.cpp
     src/builtin/spectrum3d_engine.h
     src/builtin/star_guitar_engine.cpp
     src/builtin/star_guitar_engine.h
+    src/builtin/visualizer_palette.h
 )
 target_include_directories(vizrack_builtin_core PUBLIC src)
 if(MSVC)
@@ -117,9 +119,16 @@ add_executable(VizRack WIN32
     src/ui/rhythm_ripple_view.cpp
     src/ui/rhythm_ripple_view.h
     src/ui/spectrum3d_view.cpp
+    src/ui/draw_list_presenter.cpp
+    src/ui/draw_list_presenter.h
+    src/ui/gpu_draw_list_renderer.cpp
+    src/ui/gpu_draw_list_renderer.h
     src/ui/spectrum3d_view.h
     src/ui/star_guitar_view.cpp
     src/ui/star_guitar_view.h
+    src/ui/visualizer_menu.h
+    src/ui/visualizer_window.cpp
+    src/ui/visualizer_window.h
     src/vst/plugin_discovery.cpp
     src/vst/plugin_discovery.h
     src/vst/vst_host.cpp
@@ -145,6 +154,7 @@ target_link_libraries(VizRack PRIVATE
     dwmapi
     gdi32
     gdiplus
+    d2d1
     ole32
     propsys
     runtimeobject

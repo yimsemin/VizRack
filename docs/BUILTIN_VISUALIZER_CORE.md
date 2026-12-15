@@ -19,9 +19,12 @@ following behavior.
   plus the depth/height 0–100 options (50 is the reference value; each style
   has a different response curve), Joy Division's tilt, the Classic Cascade
   orbit camera (float yaw/pitch, perspective, back-to-front slice ordering
-  from any side) and six palettes.
+  from any side).
 - Shape layout and animation state for the six art scenes.
-- Six palettes and scene names.
+- Shared palette names and base colors in `visualizer_palette.h`. Art and 3D
+  spectrum interpret the same colors for their geometry. Their settings slots
+  preserve the original palette assignments. The Windows menu uses the three
+  base accent colors as a preview and sorts choices by name.
 - Star Guitar: [band detection, object mapping and ambient scenery](STAR_GUITAR_FREQUENCY_BANDS.md),
   plus parallax geometry and grow-in animation.
 - Rhythm Ripple: three-band envelope hit detection, merging of band detections
@@ -30,6 +33,9 @@ following behavior.
   size. Sync delay applies to audio hits at their position in the input batch.
   Clicks drop a ripple immediately.
 - Option defaults and correction of invalid values.
+- The spectrum engines share a radix-2 FFT. The 3D spectrum caches its band
+  mapping by sample rate, and Cumulative Spectrum measures both channels with
+  one complex transform. See [the analysis benchmark](verification.md#spectrum-analysis-throughput).
 - Cumulative Spectrum: a stereo power spectrum averaged over active audio in
   roughly one-third-octave bands. Reference mode aligns total power over bands
   covered by both spectra. The silence gate, pause and reset preserve the
@@ -38,7 +44,7 @@ following behavior.
   and the cumulative comparison each use their strongest band as 0 dB.
 - The platform-neutral minimal drawing commands.
 
-WASAPI, Win32 windows and menus, GDI+, VST3 and file storage stay Windows-only. A
+WASAPI, Win32 windows and menus, Direct2D, GDI+, VST3 and file storage stay Windows-only. A
 future web build's audio input, Canvas, browser storage and offline cache belong
 to the web adapter.
 
@@ -47,6 +53,7 @@ to the web adapter.
 | Location | Responsibility | Forbidden dependencies |
 | --- | --- | --- |
 | `src/builtin/draw_list.*` | Colour/point and minimal render-command contract | OS, graphics API, DOM |
+| `src/builtin/visualizer_palette.h` | Shared palette names and base colors | OS, UI, localization |
 | `src/builtin/art_visualizer_engine.*` | Analysis, scenes, palettes, animation | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/campfire_engine.*` | Beat analysis, flame/log/ember/smoke/star geometry and animation | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/oscilloscope_engine.*` | Waveform, circular history, option correction | Win32/GDI+, WASAPI, VST3, I/O |
@@ -56,6 +63,8 @@ to the web adapter.
 | `src/builtin/cumulative_spectrum_engine.*` | Silence gate, cumulative stereo band power, analyzed time, spectrum chart geometry | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/frequency_response.*` | Numeric FR export parsing and interpolation | Filesystem, OS, UI |
 | `src/ui/gdi_draw_list_renderer.*` | Translate shared commands into GDI+ calls | Scene/DSP formulas |
+| `src/ui/gpu_draw_list_renderer.*` | Translate shared commands into Direct2D calls | Scene/DSP formulas |
+| `src/ui/draw_list_presenter.*` | Frame pacing, GPU selection and CPU fallback | Scene/DSP formulas |
 | `src/ui/gdi_back_buffer.*` | Win32 back buffer rebuilt only on resize | Scene/DSP formulas |
 | `src/ui/*_view.*` | Ring input, timers, menus, keyboard, text overlays | Scene duplication |
 
@@ -76,7 +85,7 @@ Win32 built-in view timer
 Shared C++ engine
     │  analysis and state update → DrawList
     ▼
-GDI+ command translator
+GDI+ or Direct2D command translator
     │  reused back buffer
     ▼
 Win32 child HWND
@@ -90,8 +99,12 @@ partial FFT window at input gaps and keeps completed measurements.
 
 In comparison mode the orange line is the selected reference and the bars are
 the captured signal. 0 dB represents the reference's total power. The reference
-stays fixed and the bars are scaled to match the reference's power across bands
-covered by both spectra. Hover over a band to read its frequency range, captured
+stays fixed. The bars use a common gain calculated from the bands covered by
+both spectra. Bars and the live curve cover the measured range, including
+bands outside the selected reference. The orange curve ends at the last band
+with reference data. The legend below the title identifies the active reference
+and any live or headphone estimate curves. The elapsed analysis time appears
+next to the status. Hover over a band to read its frequency range, captured
 level, reference level and difference. The chart shows 0 to −40 dB. The hover
 readout still reports levels below that range. With the reference hidden,
 0 dB represents the strongest band across the captured and FR-estimated spectra.
@@ -144,8 +157,7 @@ The pink line uses the audio already accumulated. At each one-third-octave
 band center, the engine interpolates the response on a log-frequency axis and
 applies its deviation as a power gain of 10^(dB/10). It matches total power
 over the covered bands to compare spectral balance at a common scale. The pink
-line stops outside the imported frequency range. Hide the reference spectrum
-to compare bands beyond its range. The hover readout shows the estimated level and its
+line stops outside the imported frequency range. The hover readout shows the estimated level and its
 change from the captured spectrum. The estimate uses one curve for the stereo
 average and does not send equalization to the audio device.
 
@@ -169,7 +181,7 @@ edit: every renderer and its tests must change in the same commit. This rule
 prevents editing one adapter and breaking another.
 
 Shared source alone does not automatically guarantee pixel-identical output.
-GDI+ and Canvas can differ in anti-aliasing, line caps and alpha compositing, so
+Direct2D, GDI+ and Canvas can differ in anti-aliasing, line caps and alpha compositing, so
 once a web renderer exists, add per-command contract tests and
 representative-scene image comparisons.
 
@@ -204,10 +216,7 @@ grow without limit as the window grows or the process runs longer. The heaviest
 current scene is `PULSE MATRIX`, which emits roughly 1,000 shape commands; it is
 tested to stay within the reserved capacity even in a large window.
 
-Further optimization proceeds only against a measurement. A GPU framework, a
-general-purpose scene graph, a separate DSP library or a UI framework would grow
-the EXE, the web bundle and the maintenance surface together, so none fits the
-current requirements.
+Compare renderer changes using the [rendering protocol](https://github.com/yimsemin/VizRack/blob/main/docs/verification.md#rendering-comparison).
 
 ## Changing a built-in feature
 

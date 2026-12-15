@@ -2,9 +2,9 @@
 
 #include "builtin/cumulative_spectrum_engine.h"
 #include "platform/reference_track.h"
-#include "ui/gdi_back_buffer.h"
-#include "ui/gdi_draw_list_renderer.h"
+#include "ui/draw_list_presenter.h"
 
+#include <functional>
 #include <future>
 #include <optional>
 #include <string>
@@ -20,6 +20,7 @@ class CumulativeSpectrumView {
 public:
     explicit CumulativeSpectrumView(StereoFrameRing& ring);
     ~CumulativeSpectrumView();
+    void configure(bool gpu, std::function<void(bool)> changed);
     bool attach(HINSTANCE instance, HWND parent, std::string& error);
     void detach();
     void resize(int width, int height);
@@ -31,7 +32,7 @@ private:
 
     void updateSamples();
     void paint();
-    void drawOverlay(HDC dc, float width) const;
+    void drawOverlay(HDC dc, float width, float height) const;
     void drawReadout(HDC dc, const builtin::CumulativeSpectrumEngine::Plot& plot,
                      float width) const;
     void drawBandDetails(HDC dc, const builtin::CumulativeSpectrumEngine::Plot& plot,
@@ -55,9 +56,8 @@ private:
     std::wstring pendingTrackName_;
     Reference reference_{Reference::popularMusic};
     builtin::CumulativeSpectrumEngine engine_;
-    builtin::DrawList drawList_;
-    GdiBackBuffer backBuffer_;
-    GdiDrawListRenderer renderer_;
+    DrawListPresenter presenter_;
+    std::function<void(bool)> rendererChanged_;
     std::vector<float> left_, right_;
     std::future<ReferenceTrackResult> trackResult_;
     std::jthread trackWorker_;

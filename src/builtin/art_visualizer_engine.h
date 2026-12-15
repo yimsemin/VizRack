@@ -1,6 +1,7 @@
 #pragma once
 
 #include "builtin/draw_list.h"
+#include "builtin/visualizer_palette.h"
 
 #include <array>
 #include <atomic>
@@ -19,20 +20,11 @@ struct ArtVisualizerOptions {
 
 namespace builtin {
 
-struct ArtPalette {
-    std::string_view name;
-    uint32_t top{};
-    uint32_t bottom{};
-    uint32_t primary{};
-    uint32_t secondary{};
-    uint32_t tertiary{};
-};
-
 struct ArtVisualizerFrameInfo {
     int scene{};
     int palette{};
     std::string_view sceneName;
-    ArtPalette colors;
+    VisualizerPalette colors;
     float lowLevel{};
     float midLevel{};
     float highLevel{};
@@ -43,7 +35,7 @@ class ArtVisualizerEngine {
 public:
     static constexpr size_t kMaxSamples = 4096;
     static constexpr int kSceneCount = 6;
-    static constexpr int kPaletteCount = 6;
+    static constexpr int kPaletteCount = kVisualizerPaletteCount;
 
     ArtVisualizerEngine();
 
@@ -60,7 +52,7 @@ public:
     ArtVisualizerFrameInfo frameInfo() const noexcept;
 
     static std::string_view sceneName(int scene) noexcept;
-    static ArtPalette palette(int palette) noexcept;
+    static const VisualizerPalette& palette(int palette) noexcept;
 
 private:
     void analyzeSamples(float frameScale) noexcept;

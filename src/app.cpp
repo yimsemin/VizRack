@@ -131,10 +131,16 @@ bool App::initialize(std::string& error) {
     if (!findPluginDefinition(settings_.selectedPluginId)) {
         settings_.selectedPluginId = pluginCatalog().front().id;
     }
+    cumulativeSpectrum_.configure(settings_.cumulativeSpectrumGpu, [this](bool gpu) {
+        settings_.cumulativeSpectrumGpu = gpu;
+        saveSettingsNow();
+    });
     oscilloscope_.configure(
         {settings_.oscilloscopeFps, settings_.oscilloscopeScalePercent,
          settings_.oscilloscopeSmoothing, settings_.oscilloscopeHistoryMode},
-        [this](const OscilloscopeOptions& options) {
+        settings_.oscilloscopeGpu,
+        [this](const OscilloscopeOptions& options, bool gpu) {
+            settings_.oscilloscopeGpu = gpu;
             settings_.oscilloscopeFps = options.fps;
             settings_.oscilloscopeScalePercent = options.scalePercent;
             settings_.oscilloscopeSmoothing = options.smoothing;
@@ -143,7 +149,9 @@ bool App::initialize(std::string& error) {
         });
     artVisualizer_.configure(
         {settings_.artScene, settings_.artPalette},
-        [this](const ArtVisualizerOptions& options) {
+        settings_.artGpu,
+        [this](const ArtVisualizerOptions& options, bool gpu) {
+            settings_.artGpu = gpu;
             settings_.artScene = options.scene;
             settings_.artPalette = options.palette;
             saveSettingsNow();
@@ -155,7 +163,9 @@ bool App::initialize(std::string& error) {
          settings_.campfireStarResponse,
          settings_.campfireParticleAmount,
          settings_.campfireParticleIntensity},
-        [this](const CampfireOptions& options) {
+        settings_.campfireGpu,
+        [this](const CampfireOptions& options, bool gpu) {
+            settings_.campfireGpu = gpu;
             settings_.campfireFlameResponse = options.flameResponse;
             settings_.campfireStarSpeed = options.starSpeed;
             settings_.campfireStarBrightness = options.starBrightness;
@@ -167,7 +177,9 @@ bool App::initialize(std::string& error) {
     starGuitar_.configure(
         {settings_.starGuitarLowSensitivity, settings_.starGuitarMidSensitivity,
          settings_.starGuitarTrebleSensitivity, settings_.starGuitarAirSensitivity},
-        [this](const StarGuitarOptions& options) {
+        settings_.starGuitarGpu,
+        [this](const StarGuitarOptions& options, bool gpu) {
+            settings_.starGuitarGpu = gpu;
             settings_.starGuitarLowSensitivity = options.lowSensitivity;
             settings_.starGuitarMidSensitivity = options.midSensitivity;
             settings_.starGuitarTrebleSensitivity = options.trebleSensitivity;
@@ -176,7 +188,9 @@ bool App::initialize(std::string& error) {
         });
     rhythmRipple_.configure(
         {settings_.rhythmRippleSensitivity, settings_.rhythmRippleSyncDelayMs},
-        [this](const RhythmRippleOptions& options) {
+        settings_.rhythmRippleGpu,
+        [this](const RhythmRippleOptions& options, bool gpu) {
+            settings_.rhythmRippleGpu = gpu;
             settings_.rhythmRippleSensitivity = options.sensitivity;
             settings_.rhythmRippleSyncDelayMs = options.syncDelayMs;
             saveSettingsNow();
@@ -184,7 +198,9 @@ bool App::initialize(std::string& error) {
     spectrum3d_.configure(
         {0, settings_.spectrum3dPalette, 50, settings_.spectrum3dDepth, settings_.spectrum3dHeight,
          settings_.spectrum3dYaw, settings_.spectrum3dPitch, settings_.spectrum3dPerspective},
-        [this](const Spectrum3dOptions& options) {
+        settings_.spectrum3dGpu,
+        [this](const Spectrum3dOptions& options, bool gpu) {
+            settings_.spectrum3dGpu = gpu;
             settings_.spectrum3dPalette = options.palette;
             settings_.spectrum3dYaw = options.yaw;
             settings_.spectrum3dPitch = options.pitch;
@@ -196,7 +212,9 @@ bool App::initialize(std::string& error) {
     joyDivision_.configure(
         {1, settings_.joyDivisionPalette, settings_.joyDivisionTilt, settings_.joyDivisionDepth,
          settings_.joyDivisionHeight},
-        [this](const Spectrum3dOptions& options) {
+        settings_.joyDivisionGpu,
+        [this](const Spectrum3dOptions& options, bool gpu) {
+            settings_.joyDivisionGpu = gpu;
             settings_.joyDivisionPalette = options.palette;
             settings_.joyDivisionTilt = options.tilt;
             settings_.joyDivisionDepth = options.depth;
@@ -449,6 +467,7 @@ bool App::startBuiltInPlugin(const PluginDefinition& definition, std::string& er
         error = "Unsupported built-in visualizer: " + definition.id;
     }
     if (!attached) return false;
+    window_->setVisualizerOptionsAvailable(true);
     const uint32_t sampleRate = sampleRate_.load(std::memory_order_acquire);
     oscilloscope_.setSampleRate(sampleRate);
     artVisualizer_.setSampleRate(sampleRate);
@@ -620,6 +639,7 @@ const PluginDefinition* App::activeBuiltInDefinition() const {
 }
 
 void App::detachBuiltInViews() {
+    if (window_) window_->setVisualizerOptionsAvailable(false);
     oscilloscope_.detach();
     artVisualizer_.detach();
     campfire_.detach();

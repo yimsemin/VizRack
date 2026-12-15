@@ -1,6 +1,7 @@
 #pragma once
 
 #include "builtin/draw_list.h"
+#include "builtin/visualizer_palette.h"
 
 #include <array>
 #include <atomic>
@@ -27,20 +28,11 @@ struct Spectrum3dOptions {
 
 namespace builtin {
 
-struct Spectrum3dPalette {
-    std::string_view name;
-    uint32_t background{};  // gradient bottom / Joy Division occlusion fill
-    uint32_t horizon{};     // gradient top / far fade target
-    uint32_t ridgeNear{};   // front-row line colour
-    uint32_t ridgeFar{};    // back-row line colour
-    uint32_t accent{};      // newest-slice highlight
-};
-
 struct Spectrum3dFrameInfo {
     int style{};
     int palette{};
     std::string_view styleName;
-    Spectrum3dPalette colors;
+    VisualizerPalette colors;
     float lowLevel{};
     float highLevel{};
     float fill{};  // 0..1 fraction of the depth buffer holding real slices
@@ -58,7 +50,7 @@ public:
     static constexpr size_t kBandCount = 40;
     static constexpr size_t kDepth = 72;
     static constexpr int kStyleCount = 2;
-    static constexpr int kPaletteCount = 6;
+    static constexpr int kPaletteCount = kVisualizerPaletteCount;
     static constexpr size_t kJoyResolution = 84;  // interpolated points per ridge curve
     static constexpr size_t kMaxRenderedPoints = 7500;
 
@@ -77,11 +69,12 @@ public:
     Spectrum3dFrameInfo frameInfo() const noexcept;
 
     static std::string_view styleName(int style) noexcept;
-    static Spectrum3dPalette palette(int index) noexcept;
+    static const VisualizerPalette& palette(int index) noexcept;
 
 private:
     void ingest(size_t count) noexcept;
     void computeSpectrum() noexcept;
+    void updateBandBins(uint32_t sampleRate) noexcept;
     void advanceHistory(float frameSeconds) noexcept;
     void pushSlice() noexcept;
     const float* sliceFromFront(size_t depth) const noexcept;
@@ -98,6 +91,12 @@ private:
     std::array<float, kFftSize / 2> twiddleSin_{};
     std::array<float, kFftSize> real_{};
     std::array<float, kFftSize> imag_{};
+    struct BandBins {
+        size_t begin{};
+        size_t end{};
+    };
+    std::array<BandBins, kBandCount> bandBins_{};
+    uint32_t bandSampleRate_{};
     std::array<float, kBandCount> bands_{};
     std::array<float, kBandCount> smooth_{};
     std::array<std::array<float, kBandCount>, kDepth> history_{};

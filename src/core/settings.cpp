@@ -1,5 +1,6 @@
 #include "core/settings.h"
 #include "core/atomic_file.h"
+#include "builtin/visualizer_palette.h"
 
 #include <algorithm>
 #include <charconv>
@@ -178,7 +179,9 @@ SettingsLoadResult loadSettings(const std::filesystem::path& path) {
         result.value.oscilloscopeHistoryMode = *value;
     }
     if (auto value = readInt(json, "artScene")) result.value.artScene = std::clamp(*value, 0, 5);
-    if (auto value = readInt(json, "artPalette")) result.value.artPalette = std::clamp(*value, 0, 5);
+    if (auto value = readInt(json, "artPalette")) {
+        result.value.artPalette = std::clamp(*value, 0, builtin::kVisualizerPaletteCount - 1);
+    }
     if (auto value = readInt(json, "campfireFlameResponse")) {
         result.value.campfireFlameResponse = std::clamp(*value, 0, 100);
     }
@@ -215,8 +218,16 @@ SettingsLoadResult loadSettings(const std::filesystem::path& path) {
     if (auto value = readInt(json, "rhythmRippleSyncDelayMs")) {
         result.value.rhythmRippleSyncDelayMs = std::clamp(*value, 0, 300);
     }
+    if (auto value = readBool(json, "oscilloscopeGpu")) result.value.oscilloscopeGpu = *value;
+    if (auto value = readBool(json, "starGuitarGpu")) result.value.starGuitarGpu = *value;
+    if (auto value = readBool(json, "rhythmRippleGpu")) result.value.rhythmRippleGpu = *value;
+    if (auto value = readBool(json, "cumulativeSpectrumGpu")) result.value.cumulativeSpectrumGpu = *value;
+    if (auto value = readBool(json, "artGpu")) result.value.artGpu = *value;
+    if (auto value = readBool(json, "campfireGpu")) result.value.campfireGpu = *value;
+    if (auto value = readBool(json, "spectrum3dGpu")) result.value.spectrum3dGpu = *value;
+    if (auto value = readBool(json, "joyDivisionGpu")) result.value.joyDivisionGpu = *value;
     if (auto value = readInt(json, "spectrum3dPalette")) {
-        result.value.spectrum3dPalette = std::clamp(*value, 0, 5);
+        result.value.spectrum3dPalette = std::clamp(*value, 0, builtin::kVisualizerPaletteCount - 1);
     }
     // Files written before the free orbit camera stored 0..100 rotation / tilt knobs
     // (yaw 0.10 + 0.0085 * v rad, pitch 0.20 + 0.00385 * v rad); carry them over.
@@ -245,7 +256,7 @@ SettingsLoadResult loadSettings(const std::filesystem::path& path) {
         result.value.spectrum3dHeight = std::clamp(*value, 0, 100);
     }
     if (auto value = readInt(json, "joyDivisionPalette")) {
-        result.value.joyDivisionPalette = std::clamp(*value, 0, 5);
+        result.value.joyDivisionPalette = std::clamp(*value, 0, builtin::kVisualizerPaletteCount - 1);
     }
     if (auto value = readInt(json, "joyDivisionTilt")) {
         result.value.joyDivisionTilt = std::clamp(*value, 0, 100);
@@ -282,7 +293,8 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings, s
            << "  \"oscilloscopeHistoryMode\": "
            << (settings.oscilloscopeHistoryMode ? "true" : "false") << ",\n"
            << "  \"artScene\": " << std::clamp(settings.artScene, 0, 5) << ",\n"
-           << "  \"artPalette\": " << std::clamp(settings.artPalette, 0, 5) << ",\n"
+           << "  \"artPalette\": "
+           << std::clamp(settings.artPalette, 0, builtin::kVisualizerPaletteCount - 1) << ",\n"
            << "  \"campfireFlameResponse\": "
            << std::clamp(settings.campfireFlameResponse, 0, 100) << ",\n"
            << "  \"campfireStarSpeed\": "
@@ -307,7 +319,16 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings, s
            << std::clamp(settings.rhythmRippleSensitivity, 0, 100) << ",\n"
            << "  \"rhythmRippleSyncDelayMs\": "
            << std::clamp(settings.rhythmRippleSyncDelayMs, 0, 300) << ",\n"
-           << "  \"spectrum3dPalette\": " << std::clamp(settings.spectrum3dPalette, 0, 5) << ",\n"
+           << "  \"oscilloscopeGpu\": " << (settings.oscilloscopeGpu ? "true" : "false") << ",\n"
+           << "  \"starGuitarGpu\": " << (settings.starGuitarGpu ? "true" : "false") << ",\n"
+           << "  \"rhythmRippleGpu\": " << (settings.rhythmRippleGpu ? "true" : "false") << ",\n"
+           << "  \"cumulativeSpectrumGpu\": " << (settings.cumulativeSpectrumGpu ? "true" : "false") << ",\n"
+           << "  \"artGpu\": " << (settings.artGpu ? "true" : "false") << ",\n"
+           << "  \"campfireGpu\": " << (settings.campfireGpu ? "true" : "false") << ",\n"
+           << "  \"spectrum3dGpu\": " << (settings.spectrum3dGpu ? "true" : "false") << ",\n"
+           << "  \"joyDivisionGpu\": " << (settings.joyDivisionGpu ? "true" : "false") << ",\n"
+           << "  \"spectrum3dPalette\": "
+           << std::clamp(settings.spectrum3dPalette, 0, builtin::kVisualizerPaletteCount - 1) << ",\n"
            << "  \"spectrum3dYaw\": " << std::fixed << std::setprecision(1)
            << std::clamp(settings.spectrum3dYaw, -360.0f, 360.0f) << ",\n"
            << "  \"spectrum3dPitch\": " << std::clamp(settings.spectrum3dPitch, -90.0f, 90.0f)
@@ -315,7 +336,8 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings, s
            << "  \"spectrum3dPerspective\": " << std::clamp(settings.spectrum3dPerspective, 0, 100) << ",\n"
            << "  \"spectrum3dDepth\": " << std::clamp(settings.spectrum3dDepth, 0, 100) << ",\n"
            << "  \"spectrum3dHeight\": " << std::clamp(settings.spectrum3dHeight, 0, 100) << ",\n"
-           << "  \"joyDivisionPalette\": " << std::clamp(settings.joyDivisionPalette, 0, 5) << ",\n"
+           << "  \"joyDivisionPalette\": "
+           << std::clamp(settings.joyDivisionPalette, 0, builtin::kVisualizerPaletteCount - 1) << ",\n"
            << "  \"joyDivisionTilt\": " << std::clamp(settings.joyDivisionTilt, 0, 100) << ",\n"
            << "  \"joyDivisionDepth\": " << std::clamp(settings.joyDivisionDepth, 0, 100) << ",\n"
            << "  \"joyDivisionHeight\": " << std::clamp(settings.joyDivisionHeight, 0, 100) << "\n"

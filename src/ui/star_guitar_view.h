@@ -1,9 +1,7 @@
 #pragma once
 
-#include "builtin/draw_list.h"
 #include "builtin/star_guitar_engine.h"
-#include "ui/gdi_back_buffer.h"
-#include "ui/gdi_draw_list_renderer.h"
+#include "ui/draw_list_presenter.h"
 
 #include <chrono>
 #include <functional>
@@ -20,7 +18,7 @@ class StereoFrameRing;
 // detection sensitivities; see StarGuitarOptions.
 class StarGuitarView {
 public:
-    using OptionsChangedCallback = std::function<void(const StarGuitarOptions&)>;
+    using OptionsChangedCallback = std::function<void(const StarGuitarOptions&, bool)>;
 
     explicit StarGuitarView(StereoFrameRing& ring);
     ~StarGuitarView();
@@ -28,7 +26,7 @@ public:
     StarGuitarView(const StarGuitarView&) = delete;
     StarGuitarView& operator=(const StarGuitarView&) = delete;
 
-    void configure(StarGuitarOptions options, OptionsChangedCallback callback);
+    void configure(StarGuitarOptions options, bool gpu, OptionsChangedCallback callback);
     bool attach(HINSTANCE instance, HWND parent, std::string& error);
     void detach();
     void resize(int width, int height);
@@ -49,9 +47,7 @@ private:
     std::string inspiration_;
     HWND hwnd_{};
     builtin::StarGuitarEngine engine_;
-    builtin::DrawList drawList_;
-    GdiDrawListRenderer renderer_;
-    GdiBackBuffer backBuffer_;
+    DrawListPresenter presenter_;
     std::chrono::steady_clock::time_point lastUpdate_{};
     OptionsChangedCallback optionsChanged_;
     bool showOverlay_{true};
