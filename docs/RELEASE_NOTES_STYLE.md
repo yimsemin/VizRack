@@ -19,6 +19,9 @@ the full-changelog link). That file is the exact body of the GitHub Release. It
 has **no top-level heading** — GitHub renders "VizRack vX.Y.Z" as the release
 title already, so the body starts with the italic lead line.
 
+`CHANGELOG.md` may wrap its lines; the script joins them in the note, because
+GitHub shows every newline in a release body as a line break.
+
 There is no "Requires" section: system requirements do not change release to
 release and belong in the README. The footer keeps only what a release page
 genuinely needs on its own — the download, the checksum (new every release), the

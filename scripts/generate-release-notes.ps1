@@ -18,6 +18,27 @@ $slug = 'yimsemin/VizRack'
 $nl = "`n"
 $utf8 = [Text.UTF8Encoding]::new($false)
 
+# GitHub shows every newline in a release body as a line break, so the wrapped
+# lines of CHANGELOG.md are joined for the note. Code fences stay as written.
+function Join-WrappedLines([string]$Text) {
+    $startsBlock = '^\s*([-*+]\s|\d+\.\s|#|\||>|```|---\s*$)'
+    $joined = [Collections.Generic.List[string]]::new()
+    $open = $false
+    $inFence = $false
+    foreach ($line in $Text.Split("`n")) {
+        if ($open -and $line.Trim() -and $line -notmatch $startsBlock) {
+            $joined[$joined.Count - 1] = $joined[$joined.Count - 1].TrimEnd() + ' ' + $line.Trim()
+            continue
+        }
+        $joined.Add($line)
+        $isFence = $line -match '^\s*```'
+        if ($isFence) { $inFence = -not $inFence }
+        $open = -not $inFence -and -not $isFence -and $line.Trim() -and
+            $line -notmatch '^\s*(#|\||---\s*$)'
+    }
+    $joined -join "`n"
+}
+
 if (-not $Version) {
     $cmake = Get-Content (Join-Path $repo 'CMakeLists.txt') -Raw
     if ($cmake -notmatch 'project\(VizRack\s+VERSION\s+(?<v>\d+\.\d+\.\d+)') {
@@ -107,7 +128,7 @@ $note = @(
     "Windows 10 1703+ or Windows 11, x64. Not code-signed, so SmartScreen may warn. ``SHA-256: $sha``", ''
     "**Full changelog:** https://github.com/$slug/compare/$baseTag...$tag"
 ) -join $nl
-[IO.File]::WriteAllText($notePath, ($note.TrimEnd() + $nl), $utf8)
+[IO.File]::WriteAllText($notePath, ((Join-WrappedLines $note).TrimEnd() + $nl), $utf8)
 
 # --- sanity check against commit subjects ----------------------------------
 $subjects = @(& git -C $repo log "refs/tags/$baseTag..HEAD" --no-merges --format='%s')
