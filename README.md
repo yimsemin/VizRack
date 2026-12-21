@@ -39,7 +39,7 @@ the Windows SDK, CMake 4.2 or later, and Git. In Developer PowerShell, check
 out the pinned Steinberg VST 3 SDK with its submodules:
 
 ```powershell
-git clone --branch v3.8.1_build_84 --recurse-submodules https://github.com/steinbergmedia/vst3sdk.git external/vst3sdk
+git clone --branch v3.8.1_build_84 --depth 1 --recurse-submodules --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git external/vst3sdk
 ```
 
 Use `-DVIZRACK_VST3_SDK_PATH=<path>` during CMake configuration to reuse an
@@ -49,11 +49,12 @@ existing SDK checkout at the pinned revision.
 cmake --preset vs2026-x64
 cmake --build --preset release
 ctest --preset release
-$smoke = Start-Process .\out\build\vs2026-x64\Release\VizRack.exe -ArgumentList --smoke-test -Wait -PassThru
+$smoke = Start-Process .\out\latest\VizRack.exe -ArgumentList --smoke-test -Wait -PassThru
 if ($smoke.ExitCode -ne 0) { throw "Smoke test failed ($($smoke.ExitCode))" }
 ```
 
-Create the portable ZIP and its checksum under `out/package/`:
+The Release build writes the app to `out/latest/`. Create the portable ZIP and
+its checksum under `tmp/package/`:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\package.ps1

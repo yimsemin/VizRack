@@ -10,8 +10,8 @@ following behavior.
 - Art-visualizer low/mid/high-band and stereo response computation.
 - Campfire beat/frequency response, ten-second silence decay, rising turbulence,
   lifetime-based embers, star trails around one shared celestial rotation axis, a
-  shooting star roughly once per minute, and the dense black-log and stone-ring
-  silhouettes.
+  shooting star roughly once per minute, and the stone ring and logs seen from a
+  fixed raised viewpoint.
 - 3D spectrum: the hand-written 1024-point FFT, 40 logarithmic bands, the 72-slot
   time-history buffer, frame-time-based slice advance, the quarter-view
   perspective surface (`CLASSIC CASCADE`) and the non-fading hidden-line ridge
@@ -35,7 +35,7 @@ following behavior.
 - Option defaults and correction of invalid values.
 - The spectrum engines share a radix-2 FFT. The 3D spectrum caches its band
   mapping by sample rate, and Cumulative Spectrum measures both channels with
-  one complex transform. See [the analysis benchmark](verification.md#spectrum-analysis-throughput).
+  one complex transform. See [the analysis benchmark](https://github.com/yimsemin/VizRack/blob/main/docs/verification.md#spectrum-analysis-throughput).
 - Cumulative Spectrum: a stereo power spectrum averaged over active audio in
   roughly one-third-octave bands. Reference mode aligns total power over bands
   covered by both spectra. The silence gate, pause and reset preserve the
@@ -54,6 +54,7 @@ to the web adapter.
 | --- | --- | --- |
 | `src/builtin/draw_list.*` | Colour/point and minimal render-command contract | OS, graphics API, DOM |
 | `src/builtin/visualizer_palette.h` | Shared palette names and base colors | OS, UI, localization |
+| `src/builtin/radix2_fft.h` | FFT shared by the spectrum engines | OS, graphics API, I/O |
 | `src/builtin/art_visualizer_engine.*` | Analysis, scenes, palettes, animation | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/campfire_engine.*` | Beat analysis, flame/log/ember/smoke/star geometry and animation | Win32/GDI+, WASAPI, VST3, I/O |
 | `src/builtin/oscilloscope_engine.*` | Waveform, circular history, option correction | Win32/GDI+, WASAPI, VST3, I/O |
@@ -94,6 +95,11 @@ Win32 child HWND
 Cumulative Spectrum reads up to the ring's capacity per refresh to measure
 elapsed audio time independently of the UI refresh rate. It discards its
 partial FFT window at input gaps and keeps completed measurements.
+
+In a future web build the middle `shared C++ engine → DrawList` does not change.
+The front is replaced with user-permitted browser audio input and the back with
+Canvas 2D or another browser renderer. A new scene or response formula edited
+once in `src/builtin` is therefore used by both products.
 
 ### Cumulative Spectrum references
 
@@ -160,11 +166,6 @@ over the covered bands to compare spectral balance at a common scale. The pink
 line stops outside the imported frequency range. The hover readout shows the estimated level and its
 change from the captured spectrum. The estimate uses one curve for the stereo
 average and does not send equalization to the audio device.
-
-In a future web build the middle `shared C++ engine → DrawList` does not change.
-The front is replaced with user-permitted browser audio input and the back with
-Canvas 2D or another browser renderer. A new scene or response formula edited
-once in `src/builtin` is therefore used by both products.
 
 ## The `DrawList` contract
 

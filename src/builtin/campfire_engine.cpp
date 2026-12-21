@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <numbers>
 
 namespace vizrack::builtin {
@@ -310,12 +311,6 @@ void CampfireEngine::drawBackground(DrawList& output, float width, float height,
         color(0xff6a18, static_cast<uint8_t>(
                               (21.0f + lowLevel_ * 11.0f) * glowScale)),
         color(0x120503, 0));
-    output.addRadialGradientEllipse(
-        centerX - extent * 0.38f, baseY - extent * 0.26f,
-        extent * 0.76f, extent * 0.48f,
-        color(0xffb52b, static_cast<uint8_t>(
-                              (36.0f + lowLevel_ * 17.0f) * glowScale)),
-        color(0x291004, 0));
     drawMeteor(output, width, std::min(baseY * 0.82f, height * 0.72f));
 }
 
@@ -473,147 +468,93 @@ void CampfireEngine::drawSmoke(DrawList& output, float centerX, float baseY,
     }
 }
 
-void CampfireEngine::addSilhouetteLog(DrawList& output, float centerX,
-                                      float centerY, float length,
-                                      float thickness, float angle,
-                                      uint32_t seed, Color value) {
-    const float axisX = std::cos(angle);
-    const float axisY = std::sin(angle);
-    const float normalX = -axisY;
-    const float normalY = axisX;
-    const float halfLength = length * 0.5f;
-    const float halfThickness = thickness * 0.5f;
-    constexpr int sections = 7;
-    scratch_.clear();
-    for (int section = 0; section <= sections; ++section) {
-        const float unit = static_cast<float>(section) / sections;
-        const float along = (-1.0f + unit * 2.0f) * halfLength;
-        const float endShape =
-            0.72f +
-            std::pow(std::max(0.0f, std::sin(unit * kPi)), 0.36f) * 0.28f;
-        const float roughness =
-            (hash01(seed + static_cast<uint32_t>(section) * 41u) - 0.5f) *
-            halfThickness * 0.18f;
-        scratch_.push_back(rotatedPoint(
-            centerX, centerY, axisX, axisY, normalX, normalY, along,
-            -halfThickness * endShape + roughness));
-    }
-    for (int section = sections; section >= 0; --section) {
-        const float unit = static_cast<float>(section) / sections;
-        const float along = (-1.0f + unit * 2.0f) * halfLength;
-        const float endShape =
-            0.72f +
-            std::pow(std::max(0.0f, std::sin(unit * kPi)), 0.36f) * 0.28f;
-        const float roughness =
-            (hash01(seed + 307u + static_cast<uint32_t>(section) * 37u) - 0.5f) *
-            halfThickness * 0.18f;
-        scratch_.push_back(rotatedPoint(
-            centerX, centerY, axisX, axisY, normalX, normalY, along,
-            halfThickness * endShape + roughness));
-    }
-    output.addFillPolygon(output.appendPoints(scratch_), value);
-}
+void CampfireEngine::drawFirePit(DrawList& output, float centerX, float baseY,
+                                    float flameHeight, float extent) {
+    // Positive z faces the viewer. Keep the camera still as the light moves.
+    const auto project = [=](float x, float y, float z) {
+        const float scale = extent / (1.0f - z * 0.85f);
+        return Point{centerX + x * scale, baseY + (0.32f * z - y) * scale};
+    };
+    const auto face = [&](std::initializer_list<Point> vertices, Color tint) {
+        output.addFillPolygon(output.appendPoints(vertices), tint);
+    };
+    const float light = fireScale_ * (0.68f + 0.22f * smoothNoise(time_ * 5.0f, 73u)
+                                      + 0.10f * beatLevel_);
+    const auto lit = [light](uint32_t rgb, float strength) {
+        return color(rgb, static_cast<uint8_t>(255.0f * clampUnit(light * strength)));
+    };
+    output.addRadialGradientEllipse(centerX - extent * 0.32f, baseY - extent * 0.10f,
+                                    extent * 0.64f, extent * 0.22f,
+                                    lit(0xe7490a, 0.94f), color(0x731b07, 0));
 
-void CampfireEngine::addStone(DrawList& output, float centerX, float centerY,
-                              float halfWidth, float halfHeight,
-                              uint32_t seed, Color value) {
-    scratch_.clear();
-    constexpr int points = 7;
-    const float rotation = (hash01(seed + 17u) - 0.5f) * 0.34f;
-    for (int point = 0; point < points; ++point) {
-        const float angle = static_cast<float>(point) / points * kPi * 2.0f;
-        const float roughness =
-            0.84f + hash01(seed + static_cast<uint32_t>(point) * 29u) * 0.19f;
-        const float localX = std::cos(angle) * halfWidth * roughness;
-        const float localY = std::sin(angle) * halfHeight * roughness;
-        scratch_.push_back(
-            {centerX + localX * std::cos(rotation) - localY * std::sin(rotation),
-             centerY + localX * std::sin(rotation) + localY * std::cos(rotation)});
+    // Walk each half of the ring from far to near, in mirrored pairs.
+    const auto stones = [&](int first, int last) {
+        for (int i = first; i < last; ++i) {
+            const float angle = (i + 0.5f) * kPi / 7.0f;
+            const float depth = -0.20f * std::cos(angle);
+            for (float side : {-1.0f, 1.0f}) {
+                const float x = side * 0.20f * std::sin(angle);
+                const auto seed = static_cast<uint32_t>(i + (side > 0 ? 7 : 0));
+                const float z = depth + 0.024f * (hash01(seed + 47u) - 0.5f);
+                const float h = 0.032f + hash01(seed + 31u) * 0.023f;
+                const float w = 0.038f + hash01(seed + 17u) * 0.013f;
+                const Point a = project(x - w, h * 0.42f, z);
+                const Point b = project(x - w * 0.53f, h, z);
+                const Point c = project(x + w * 0.45f, h * 0.93f, z);
+                const Point d = project(x + w, h * 0.26f, z);
+                const Point e = project(x + w * 0.61f, 0, z + 0.025f);
+                const Point f = project(x - w * 0.74f, 0, z + 0.021f);
+                const Point ridge = project(x - side * w * 0.22f, h * 0.71f, z + 0.02f);
+                face({a,b,c,d,e,f}, color(0x141116));
+                face({a,b,c,d,ridge}, lit(0xff8739, 0.53f - z * 1.8f));
+                face({ridge, side > 0 ? a : d, side > 0 ? f : e},
+                     lit(0xce481c, 0.42f - z));
+            }
+        }
+    };
+    stones(0, 4);
+
+    const auto log = [&](float x, float z, float height) {
+        // Split wood leans inward. The near cut end stays in shadow.
+        const auto edge = [&](float t, float offset, float rise) {
+            return project(x * (1.0f - 1.31f * t) + offset * z,
+                           height * t + rise, z * (1.0f - t) - offset * x);
+        };
+        const Point a = edge(0, -0.13f, 0.010f);
+        const Point b = edge(0, 0, 0.038f);
+        const Point c = edge(0, 0.13f, 0.012f);
+        const Point tip = edge(1, 0, 0.032f);
+        const Point left = edge(1, -0.12f, 0.008f);
+        const Point right = edge(1, 0.12f, 0.008f);
+        face({a, left, tip, right, c, edge(0, 0, 0)}, color(0x24100c));
+        face({a, b, tip, left}, lit(0xaf4217, x > 0 ? 0.86f : 0.29f));
+        face({b, c, right, tip}, lit(0xb34315, x < 0 ? 0.92f : 0.25f));
+        face({a, b, c, edge(0, 0, 0)}, color(0x100b0c));
+        face({edge(0.14f, 0, 0.037f), edge(0.78f, -0.033f, 0.029f), tip},
+             lit(0xff961c, 1.0f));
+    };
+    log(-0.13f, -0.08f, 0.095f);
+    log(0.14f, -0.06f, 0.13f);
+    drawFlames(output, centerX, baseY, flameHeight, extent);
+    for (uint32_t i = 0; i < 16; ++i) {
+        const Point coal = project((hash01(i + 14u) - 0.5f) * 0.22f, 0.004f,
+                                   0.024f + hash01(i + 91u) * 0.105f);
+        const float size = extent * (0.004f + 0.011f * hash01(i + 59u));
+        output.addFillEllipse(coal.x, coal.y, size, size * 0.39f,
+                              lit(0xffb232, 0.34f + smoothNoise(time_ * 2, i)));
     }
-    output.addFillPolygon(output.appendPoints(scratch_), value);
-}
-
-void CampfireEngine::drawLogs(DrawList& output, float centerX, float baseY, float extent) {
-    constexpr std::array<float, 5> backX{-0.145f, -0.075f, 0.0f, 0.078f, 0.145f};
-    constexpr std::array<float, 5> backY{0.036f, 0.018f, 0.012f, 0.019f, 0.037f};
-    for (size_t stone = 0; stone < backX.size(); ++stone) {
-        const float width =
-            extent * (0.040f + hash01(static_cast<uint32_t>(stone) * 41u + 5u) *
-                                   0.008f);
-        const float height =
-            extent * (0.016f + hash01(static_cast<uint32_t>(stone) * 37u + 11u) *
-                                   0.006f);
-        addStone(output, centerX + backX[stone] * extent,
-                 baseY + backY[stone] * extent, width, height,
-                 static_cast<uint32_t>(stone) * 79u + 17u,
-                 color(stone == 2 ? 0x0a0806 : 0x070707));
-    }
-
-    addSilhouetteLog(output, centerX - extent * 0.010f,
-                     baseY + extent * 0.020f, extent * 0.28f,
-                     extent * 0.033f, 0.14f, 0x45a13f21u, color(0x020202));
-    addSilhouetteLog(output, centerX + extent * 0.006f,
-                     baseY + extent * 0.014f, extent * 0.25f,
-                     extent * 0.030f, -0.34f, 0x91d83b57u, color(0x010101));
-    addSilhouetteLog(output, centerX + extent * 0.004f,
-                     baseY + extent * 0.010f, extent * 0.23f,
-                     extent * 0.028f, 0.47f, 0xa5739bc1u, color(0x030202));
-}
-
-void CampfireEngine::drawForegroundLogs(DrawList& output, float centerX,
-                                         float baseY, float flameBaseY,
-                                         float extent) {
-    addSilhouetteLog(output, centerX + extent * 0.040f,
-                     baseY - extent * 0.068f, extent * 0.31f,
-                     extent * 0.025f, -1.99f, 0x6ad21583u, color(0x000000));
-    addSilhouetteLog(output, centerX - extent * 0.060f,
-                     baseY - extent * 0.071f, extent * 0.34f,
-                     extent * 0.027f, -1.16f, 0x18d94731u, color(0x000000));
-
-    for (uint32_t coal = 0; coal < 7; ++coal) {
-        const float phase =
-            cycle(hash01(coal * 43u + 5u) + time_ * (0.022f + coal * 0.0012f));
-        const float wander =
-            (smoothNoise(time_ * 0.35f + coal, coal * 97u + 3u) - 0.5f) *
-            extent * 0.018f;
-        const float x =
-            centerX + (hash01(coal * 71u + 13u) - 0.5f) * extent * 0.20f + wander;
-        const float y =
-            flameBaseY + extent * (0.004f + hash01(coal * 31u + 19u) * 0.020f);
-        const float size =
-            extent * (0.0045f + hash01(coal * 53u + 7u) * 0.0055f);
-        const float pulse =
-            std::pow(std::max(0.0f, std::sin(phase * kPi)), 1.4f) *
-            (0.24f + fireScale_ * 0.76f);
-        output.addRadialGradientEllipse(
-            x - size * 1.7f, y - size, size * 3.4f, size * 2.0f,
-            color(0xff9a21, static_cast<uint8_t>(pulse * 105.0f)),
-            color(0x361004, 0));
-        output.addFillEllipse(
-            x - size * 0.45f, y - size * 0.30f, size * 0.90f, size * 0.60f,
-            color(0xffd15a, static_cast<uint8_t>(pulse * 180.0f)));
-    }
-
-    constexpr std::array<float, 5> frontX{-0.142f, -0.073f, 0.0f, 0.074f, 0.142f};
-    constexpr std::array<float, 5> frontY{0.068f, 0.083f, 0.090f, 0.082f, 0.067f};
-    for (size_t stone = 0; stone < frontX.size(); ++stone) {
-        const float width =
-            extent * (0.046f + hash01(static_cast<uint32_t>(stone) * 47u + 29u) *
-                                   0.007f);
-        const float height =
-            extent * (0.021f + hash01(static_cast<uint32_t>(stone) * 61u + 37u) *
-                                   0.006f);
-        addStone(output, centerX + frontX[stone] * extent,
-                 baseY + frontY[stone] * extent, width, height,
-                 static_cast<uint32_t>(stone) * 83u + 41u,
-                 color(stone == 2 ? 0x0b0907 : 0x070707));
-    }
+    log(0.137f, 0.067f, 0.061f);
+    log(-0.115f, 0.109f, 0.112f);
+    const Point front = project(0, 0.012f, 0.08f);
+    addFlameTongue(output, front.x, front.y, flameHeight * fireScale_ * 0.27f,
+                   extent * fireScale_ * 0.026f, 13.6f, lit(0xffd34a, 0.86f));
+    stones(4, 7);
 }
 
 void CampfireEngine::addFlameTongue(DrawList& output, float centerX, float baseY,
                                     float height, float halfWidth, float seed,
                                     Color value) {
-    constexpr int segments = 18;
+    constexpr int segments = 15;
     const auto seedKey = static_cast<uint32_t>(seed * 8191.0f) + 0x9e3779b9u;
     const float individualFlicker =
         0.94f + smoothNoise(time_ * 2.8f + seed * 3.1f, seedKey + 31u) * 0.09f;
@@ -628,7 +569,7 @@ void CampfireEngine::addFlameTongue(DrawList& output, float centerX, float baseY
             smoothNoise(unit * 3.4f - time_ * 2.9f, seedKey + 101u) - 0.5f;
         const float fineEddy =
             smoothNoise(unit * 7.7f - time_ * 5.8f, seedKey + 307u) - 0.5f;
-        return halfWidth * anchor * turbulentResponse *
+        return halfWidth * 1.65f * anchor * turbulentResponse *
                (risingEddy * 0.72f + fineEddy * 0.23f);
     };
     const auto edgeWidth = [&](float unit, uint32_t sideSeed) {
@@ -770,17 +711,13 @@ void CampfireEngine::buildFrame(float width, float height, DrawList& output) {
     const float extent = std::min(width, height);
     const float centerX = width * 0.5f;
     const float baseY = height * 0.76f;
-    // The stone ring spans baseY + 0.012..0.090 * extent (back rim to front rim).
-    // Anchor the flames and embers to the fuel bed near the middle of that ring
-    // instead of the back rim, so the fire sits in the pit and the front stones
-    // still overlap its base.
+    // Flames and embers rise from the fuel bed inside the stone ring, a little
+    // below the background glow anchor.
     const float flameBaseY = baseY + extent * 0.05f;
     const float flameHeight = extent * 0.39f;
     drawBackground(output, width, height, centerX, baseY, extent);
     drawSmoke(output, centerX, flameBaseY, flameHeight * fireScale_, extent);
-    drawLogs(output, centerX, baseY, extent);
-    drawFlames(output, centerX, flameBaseY, flameHeight, extent);
-    drawForegroundLogs(output, centerX, baseY, flameBaseY, extent);
+    drawFirePit(output, centerX, flameBaseY, flameHeight, extent);
     drawEmbers(output, centerX, flameBaseY, flameHeight, extent);
 }
 

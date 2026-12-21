@@ -79,9 +79,8 @@ private:
     void drawMeteor(DrawList& output, float width, float skyHeight) const;
     void drawSmoke(DrawList& output, float centerX, float baseY,
                    float flameHeight, float extent) const;
-    void drawLogs(DrawList& output, float centerX, float baseY, float extent);
-    void drawForegroundLogs(DrawList& output, float centerX, float baseY,
-                            float flameBaseY, float extent);
+    void drawFirePit(DrawList& output, float centerX, float baseY,
+                     float flameHeight, float extent);
     float flameIntensity() const noexcept;
     void drawFlames(DrawList& output, float centerX, float baseY,
                     float flameHeight, float extent);
@@ -89,11 +88,6 @@ private:
                     float flameHeight, float extent) const;
     void addFlameTongue(DrawList& output, float centerX, float baseY,
                         float height, float halfWidth, float seed, Color value);
-    void addSilhouetteLog(DrawList& output, float centerX, float centerY,
-                          float length, float thickness, float angle,
-                          uint32_t seed, Color value);
-    void addStone(DrawList& output, float centerX, float centerY,
-                  float halfWidth, float halfHeight, uint32_t seed, Color value);
 
     std::array<float, kMaxSamples> left_{};
     std::array<float, kMaxSamples> right_{};

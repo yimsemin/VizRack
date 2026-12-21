@@ -98,7 +98,7 @@ The string rules to follow when adding UI text are in `AGENTS.md` ▸ Localizati
 ## UI conventions
 
 The menu bar is `File` (Exit only) · `View` (visualizer options, output device,
-always-on-top, borderless, opacity, language) · `Plug-in` (the catalog) · `Help` — the
+always-on-top, borderless, overlay text, opacity, language) · `Plug-in` (the catalog) · `Help` — the
 conventional Windows grouping, so Exit lives in File rather than mixed into a
 settings catch-all. The borderless window has no bar; its right-click / F10 /
 Alt context menu is the `View` popup with Exit spliced onto the end for that
@@ -162,11 +162,9 @@ The localized credit appears in the overlay and under Help ▸ Credits, which
 also notes that the credited names stay with their owners and outside VizRack's
 MIT License.
 
-The `Plug-in` menu-bar label is static (`Str::MenuPlugin`) — it used to show
-live activation status ("Plug-in: searching" / the active name), but that
-duplicated what the overlay text already shows once a visualizer is running,
-so it was dropped along with `MainWindow::setPluginStatus`. A `PluginKind::vst3`
-entry's submenu instead gets a **Properties...** item
+The `Plug-in` menu-bar label is static (`Str::MenuPlugin`); the overlay text
+shows which visualizer is running. A `PluginKind::vst3`
+entry's submenu has a **Properties...** item
 (`kCommandPluginPropertiesBase`, `App::showPluginProperties`) that re-runs
 discovery on demand and shows name/version/edition/module path in a dialog —
 this is where `editionForStatus`'s mvMeter2 GPU/noGPU detection surfaces,
@@ -182,8 +180,8 @@ direction. A beat schedules pulses for different subsets of stars with short del
 instead of flashing the whole sky at once. A deterministic random timer emits one brief
 shooting star roughly once per minute. After ten seconds without an audible signal the
 fire and its surrounding glow settle to a small idle state. The scene has no horizon or
-ground plane; a compact single-layer stone ring and solid log silhouettes anchor the
-fire directly in the dark background.
+ground plane; a stone ring and split logs, seen from a fixed raised viewpoint, anchor
+the fire in the dark background, with flames layered between them.
 Right-click options control flame response, star speed/brightness/response and ember
 amount/intensity on a normalized 0–100 scale; those values are additive fields in the
 portable settings schema.
@@ -197,7 +195,7 @@ Direct2D failure replays the same frame through GDI+ until GPU retry or
 reattachment. Both paths apply the same DPI scale to the cumulative spectrum
 plot, with readouts and hover labels drawn separately from optional captions.
 The Direct2D renderer keeps bounded gradient brush caches per render target
-and sends path vertices in batches. See [the rendering benchmark](verification.md#direct2d-allocation-and-wheel-save-comparison).
+and sends path vertices in batches. See [the rendering benchmark](https://github.com/yimsemin/VizRack/blob/main/docs/verification.md#direct2d-allocation-and-wheel-save-comparison).
 
 ### Refresh rates
 
@@ -215,7 +213,7 @@ Direct2D uses immediate presentation. At 120 FPS a pacing thread posts
 at most one pending refresh to the UI thread every 8.33 ms, bypassing the
 10 ms minimum of SetTimer. The UI thread reads audio and paints. Changing
 rates or destroying the window stops and joins the thread. The other three
-rates use window timers. See [frame-rate verification](verification.md#oscilloscope-frame-rate).
+rates use window timers. See [frame-rate verification](https://github.com/yimsemin/VizRack/blob/main/docs/verification.md#oscilloscope-frame-rate).
 
 ### Spectrum views
 
