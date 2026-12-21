@@ -182,8 +182,8 @@ direction. A beat schedules pulses for different subsets of stars with short del
 instead of flashing the whole sky at once. A deterministic random timer emits one brief
 shooting star roughly once per minute. After ten seconds without an audible signal the
 fire and its surrounding glow settle to a small idle state. The scene has no horizon or
-ground plane; a compact single-layer stone ring and solid log silhouettes anchor the
-fire directly in the dark background.
+ground plane; a stone ring and split logs, seen from a fixed raised viewpoint, anchor
+the fire in the dark background, with flames layered between them.
 Right-click options control flame response, star speed/brightness/response and ember
 amount/intensity on a normalized 0–100 scale; those values are additive fields in the
 portable settings schema.

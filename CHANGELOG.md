@@ -11,6 +11,11 @@ ZIP attached. How these notes are written and cut: `docs/RELEASE_NOTES_STYLE.md`
 
 ## [Unreleased]
 
+### Changed
+
+- **Campfire depth.** The campfire is seen from a raised viewpoint, with lit
+  stones and split logs around the flames.
+
 ## [0.6.0] - 2026-12-15
 
 _A cumulative spectrum for listening sessions, with GPU rendering and shared controls across the built-in visualizers._

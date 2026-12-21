@@ -10,8 +10,8 @@ following behavior.
 - Art-visualizer low/mid/high-band and stereo response computation.
 - Campfire beat/frequency response, ten-second silence decay, rising turbulence,
   lifetime-based embers, star trails around one shared celestial rotation axis, a
-  shooting star roughly once per minute, and the dense black-log and stone-ring
-  silhouettes.
+  shooting star roughly once per minute, and the stone ring and logs seen from a
+  fixed raised viewpoint.
 - 3D spectrum: the hand-written 1024-point FFT, 40 logarithmic bands, the 72-slot
   time-history buffer, frame-time-based slice advance, the quarter-view
   perspective surface (`CLASSIC CASCADE`) and the non-fading hidden-line ridge
