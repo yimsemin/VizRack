@@ -114,7 +114,7 @@ $rebuilt = ($rebuilt -replace "$nl{3,}", "$nl$nl").TrimEnd() + $nl
 [IO.File]::WriteAllText($changelogPath, $rebuilt, $utf8)
 
 # --- docs/release-notes/<X_Y_Z>.md -----------------------------------------
-$shaPath = Join-Path $repo 'out/package/VizRack-win-x64.zip.sha256'
+$shaPath = Join-Path $repo 'tmp/package/VizRack-win-x64.zip.sha256'
 $sha = if (Test-Path -LiteralPath $shaPath) {
     (((Get-Content -LiteralPath $shaPath -Raw).Trim() -split '\s+')[0]).ToLower()
 } else {

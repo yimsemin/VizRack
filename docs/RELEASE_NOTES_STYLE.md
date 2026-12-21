@@ -29,7 +29,7 @@ one-line signing caveat, and the diff link.
 
 ## Language
 
-**English only.** The app UI and README are being localized separately; the
+**English only.** The app UI and README are also available in Korean; the
 changelog is not. If a Korean edition of the notes is ever wanted, mirror a
 released section into `docs/release-notes/X_Y_Z.ko.md` by hand — do not try to
 keep `CHANGELOG.md` itself bilingual.

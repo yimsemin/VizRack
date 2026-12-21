@@ -1,18 +1,36 @@
 param(
     [ValidateSet('Release', 'RelWithDebInfo')]
     [string]$Configuration = 'Release',
-    [string]$BuildDirectory = 'out/build/vs2026-x64',
-    [string]$PackageDirectory = 'out/package',
-    [string]$CMake
+    [string]$BuildDirectory = 'tmp/build/vs2026-x64',
+    [string]$PackageDirectory = 'tmp/package',
+    [string]$CMake,
+    # After publishing: copy the packaged ZIP into out/release/ and unpack it there.
+    [switch]$Promote
 )
 
 $ErrorActionPreference = 'Stop'
 $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $buildRoot = [IO.Path]::GetFullPath((Join-Path $repository $BuildDirectory))
 $packageRoot = [IO.Path]::GetFullPath((Join-Path $repository $PackageDirectory))
-$allowedPackageRoot = [IO.Path]::GetFullPath((Join-Path $repository 'out/package'))
+$allowedPackageRoot = [IO.Path]::GetFullPath((Join-Path $repository 'tmp/package'))
 $allowedPackagePrefix = $allowedPackageRoot.TrimEnd([IO.Path]::DirectorySeparatorChar,
     [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+
+if ($Promote) {
+    $zipPath = Join-Path $packageRoot 'VizRack-win-x64.zip'
+    $shaPath = "$zipPath.sha256"
+    $expected = ((Get-Content -LiteralPath $shaPath -Raw).Trim() -split '\s+')[0]
+    if ((Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash -ne $expected) {
+        throw "Checksum mismatch: $zipPath"
+    }
+    $release = Join-Path $repository 'out/release'
+    New-Item -ItemType Directory -Path $release -Force | Out-Null
+    # Overwrites the program files and keeps out/release/data.
+    Expand-Archive -LiteralPath $zipPath -DestinationPath $release -Force
+    Copy-Item -LiteralPath $zipPath, $shaPath -Destination $release -Force
+    Write-Host "Release copy:    $release"
+    return
+}
 
 if (-not $CMake) {
     $cache = Join-Path $buildRoot 'CMakeCache.txt'

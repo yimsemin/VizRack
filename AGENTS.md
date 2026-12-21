@@ -91,23 +91,16 @@ Korean at word boundaries and use Windows system fonts and local assets.
 When adding a new built-in visualizer, follow the
 [UI conventions](docs/ARCHITECTURE.md#ui-conventions).
 
-- **Menu**: add one `PluginKind::builtIn` catalog entry. It appears as a single
-  clickable item directly under Plug-in — no submenu, no confirmation step, since
-  a built-in needs no file/folder to select first. That behavior is generic in
-  `MainWindow::createMenus`; a new built-in gets it for free.
-- **Overlay font**: use `overlayTitleFont()` / `overlaySmallFont()` from
-  `src/ui/overlay_font.h` — never a locally declared `Gdiplus::Font`. Wrap a
-  stylized title (a plugin display name drawn in caps) with `overlayCaps()`.
+- **Menu**: add one `PluginKind::builtIn` catalog entry.
+  `MainWindow::createMenus` handles the menu item.
+- **Overlay font**: never declare a `Gdiplus::Font` locally.
 - **Overlay strings**: every caption goes through `core/i18n` (see Localization
   above). Show the tool name, relevant state, attribution and control hints.
   Reuse the shared hint strings where the control scheme matches.
-- **Overlay visibility**: keep a `showOverlay_` member (default `true`), a
-  `setShowOverlay(bool)` setter, and skip the `drawOverlay` call in `paint()`
-  when it is false, so `Settings::showOverlayText` (View ▸ Show overlay text)
-  can hide it. Wire the setter into `App::applyOverlayVisibility`.
-- **One options menu per visualizer**: canvas right-click and View ▸ Visualizer
-  options open the same menu. Put tool controls first and finish with the
-  shared Rendering and Restore default options items. Use the shared palette
+- **Overlay visibility**: keep a `showOverlay_` member (default `true`) and a
+  `setShowOverlay(bool)` setter, and wire the setter into
+  `App::applyOverlayVisibility`.
+- **Options menu**: use the shared palette
   menu for color choices and show the current selection. Give a data action
   such as Clear analysis history its own label and keep it near related
   controls. Any setting changed by a gesture must also be reachable in the menu.
@@ -133,6 +126,15 @@ against a [repeatable measurement](docs/verification.md#rendering-comparison).
 
 Local audio reference materials live in the Git-ignored `local-reference/`
 folder at the project root. Keep the files and their names out of Git.
+
+## Build outputs and scratch files
+
+- `out/` holds two folders only: `out/release/` (the published version) and
+  `out/latest/` (the current Release build). Each keeps its own `data/`.
+- Everything else generated goes under `tmp/`. The CMake build, install and
+  package directories are `tmp/build/`, `tmp/install/` and `tmp/package/`.
+- Put benchmarks, check builds, screenshots and drafts in `tmp/<task>/` and
+  delete that folder when the task is done.
 
 ## Branching, commits, releases
 

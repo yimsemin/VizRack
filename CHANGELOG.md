@@ -1,9 +1,7 @@
 # Changelog
 
 All notable changes to VizRack are recorded here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). VizRack is pre-1.0, so
-a minor bump (`0.X.0`) carries new visualizers or features and a patch bump
-(`0.0.X`) carries fixes only.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 Every released section below is also published, unchanged, as a
 [GitHub Release](https://github.com/yimsemin/VizRack/releases) with the portable
@@ -15,6 +13,10 @@ ZIP attached. How these notes are written and cut: `docs/RELEASE_NOTES_STYLE.md`
 
 - **Campfire depth.** The campfire is seen from a raised viewpoint, with lit
   stones and split logs around the flames.
+
+### Fixed
+
+- The `VizRack.exe` file properties show the release version.
 
 ## [0.6.0] - 2026-12-15
 

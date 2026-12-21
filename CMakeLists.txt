@@ -141,6 +141,9 @@ target_include_directories(VizRack PRIVATE src resources ${VIZRACK_VST3_SDK_ROOT
 target_compile_definitions(VizRack PRIVATE
     UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
     VIZRACK_VERSION="${PROJECT_VERSION}"
+    VIZRACK_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+    VIZRACK_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+    VIZRACK_VERSION_PATCH=${PROJECT_VERSION_PATCH}
 )
 target_compile_options(VizRack PRIVATE /W4 /permissive- /EHsc /utf-8 /Zc:char8_t-)
 target_link_libraries(VizRack PRIVATE
@@ -168,6 +171,10 @@ set_target_properties(VizRack PROPERTIES
     OUTPUT_NAME "VizRack"
     VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:VizRack>"
 )
+if(VIZRACK_APP_OUTPUT_DIR)
+    set_target_properties(VizRack PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY_RELEASE "${VIZRACK_APP_OUTPUT_DIR}")
+endif()
 
 install(TARGETS VizRack RUNTIME DESTINATION .)
 install(FILES README.md README.ko.md LICENSE THIRD_PARTY_NOTICES.md DESTINATION .)

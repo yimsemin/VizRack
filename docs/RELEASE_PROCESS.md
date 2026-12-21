@@ -12,7 +12,7 @@
 Several branches can be in flight at once. Keep them independent:
 
 - **One worktree per branch.** Run `git worktree add -b <type>/<slug> "<worktree-path>" origin/main`
-  with a new checkout path. Each worktree has its own `out/` build directory.
+  with a new checkout path. Each worktree has its own `out/` and `tmp/` directories.
   To reuse an existing VST 3 SDK checkout, pass `-DVIZRACK_VST3_SDK_PATH=<path>`
   to CMake as described in [Building and packaging](../README.md#building-and-packaging).
 - **Never merge one branch into another.** Each branch stays a clean delta against
@@ -22,6 +22,7 @@ Several branches can be in flight at once. Keep them independent:
   touch `src/builtin/` public headers, `draw_list.*`, the catalog registration or
   `src/core/i18n_strings.inc`, land one first and rebase the other onto the new
   `main` — do not develop the conflicting halves in parallel.
+
 ## Local verification
 
 For Windows app or build changes, run the Release build, CTest and smoke test
@@ -41,7 +42,7 @@ For prose-only changes, check the edited files and their links locally.
 ## Commits
 
 - One logical, self-contained change per commit. Do not batch unrelated work
-  into one commit, and never commit `out/` or other build artifacts.
+  into one commit, and never commit `out/`, `tmp/` or other build artifacts.
 - Prefer English and the imperative mood for commit and PR titles. Follow the
   title format, types and length in the [local commit hook](../.githooks/commit-msg).
 - The changelog is **not** derived from commit subjects. Any commit that changes
@@ -93,5 +94,11 @@ Run the release checks manually on Windows.
        --verify-tag `
        --title "VizRack vX.Y.Z" `
        --notes-file docs/release-notes/X_Y_Z.md `
-       out/package/VizRack-win-x64.zip
+       tmp/package/VizRack-win-x64.zip
+   ```
+
+8. Keep the published build in `out/release/`:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\scripts\package.ps1 -Promote
    ```
