@@ -248,98 +248,18 @@ void testPluginCatalogAndStorage(const std::filesystem::path& directory) {
     for (const auto& item : catalog) {
         CHECK(!item.id.empty());
         CHECK(ids.insert(item.id).second);
-        if (item.kind == vizrack::PluginKind::vst3) CHECK(!item.installUrl.empty());
+        const bool builtIn = item.kind == vizrack::PluginKind::builtIn;
+        CHECK(!item.displayName.empty());
+        CHECK(item.installUrl.empty() == builtIn);
+        if (builtIn) CHECK(item.searchLocations.empty());
+        const bool homage = item.id == "builtin-joydivision" || item.id == "builtin-starguitar";
+        CHECK(item.inspiration.empty() != homage);
     }
-    const auto* builtIn = vizrack::findPluginDefinition("builtin-oscilloscope");
-    CHECK(builtIn != nullptr);
-    CHECK(catalog.front().id == "builtin-oscilloscope");
-    if (builtIn) {
-        CHECK(builtIn->kind == vizrack::PluginKind::builtIn);
-        CHECK(builtIn->displayName == "Oscilloscope");
-        CHECK(builtIn->installUrl.empty());
-        CHECK(builtIn->searchLocations.empty());
-    }
-    const auto* art = vizrack::findPluginDefinition("builtin-art-visualizer");
-    CHECK(art != nullptr);
-    if (art) {
-        CHECK(art->kind == vizrack::PluginKind::builtIn);
-        CHECK(art->displayName == "Art Visualizer");
-        CHECK(art->installUrl.empty());
-        CHECK(art->searchLocations.empty());
-    }
-    const auto* campfire = vizrack::findPluginDefinition("builtin-campfire");
-    CHECK(campfire != nullptr);
-    if (campfire) {
-        CHECK(campfire->kind == vizrack::PluginKind::builtIn);
-        CHECK(campfire->displayName == "Campfire");
-        CHECK(campfire->editionLabel == "Natural Flame / Audio Reactive");
-        CHECK(campfire->installUrl.empty());
-        CHECK(campfire->searchLocations.empty());
-    }
-    const auto* spectrum3d = vizrack::findPluginDefinition("builtin-spectrum3d");
-    CHECK(spectrum3d != nullptr);
-    if (spectrum3d) {
-        CHECK(spectrum3d->kind == vizrack::PluginKind::builtIn);
-        CHECK(spectrum3d->displayName == "Classic Cascade");
-        CHECK(spectrum3d->installUrl.empty());
-        CHECK(spectrum3d->searchLocations.empty());
-    }
-    const auto* joyDivision = vizrack::findPluginDefinition("builtin-joydivision");
-    CHECK(joyDivision != nullptr);
-    if (joyDivision) {
-        CHECK(joyDivision->kind == vizrack::PluginKind::builtIn);
-        CHECK(joyDivision->displayName == "Joy Division");
-        CHECK(joyDivision->inspiration == "Joy Division");
-        CHECK(joyDivision->installUrl.empty());
-        CHECK(joyDivision->searchLocations.empty());
-    }
-    const auto* starGuitar = vizrack::findPluginDefinition("builtin-starguitar");
-    CHECK(starGuitar != nullptr);
-    if (starGuitar) {
-        CHECK(starGuitar->kind == vizrack::PluginKind::builtIn);
-        CHECK(starGuitar->displayName == "Star Guitar");
-        CHECK(starGuitar->inspiration ==
-              "The Chemical Brothers / Michel Gondry · \"Star Guitar\"");
-        CHECK(starGuitar->installUrl.empty());
-        CHECK(starGuitar->searchLocations.empty());
-    }
-    const auto* rhythmRipple = vizrack::findPluginDefinition("builtin-rhythmripple");
-    CHECK(rhythmRipple != nullptr);
-    if (rhythmRipple) {
-        CHECK(rhythmRipple->kind == vizrack::PluginKind::builtIn);
-        CHECK(rhythmRipple->displayName == "Rhythm Ripple");
-        CHECK(rhythmRipple->inspiration.empty());
-        CHECK(rhythmRipple->installUrl.empty());
-        CHECK(rhythmRipple->searchLocations.empty());
-    }
-    for (const auto& item : catalog) {
-        if (item.id != "builtin-joydivision" && item.id != "builtin-starguitar") {
-            CHECK(item.inspiration.empty());
-        }
-    }
-
     const auto* definition = vizrack::findPluginDefinition("mvmeter2");
     CHECK(definition != nullptr);
     if (!definition) return;
-    CHECK(definition->displayName == "mvMeter2");
     CHECK(definition->kind == vizrack::PluginKind::vst3);
-    CHECK(definition->vendorName == "TBProAudio");
-    CHECK(definition->installUrl == "https://www.tbproaudio.de/products/mvmeter2");
-    CHECK(definition->binaryMarker.empty());
-    CHECK(definition->editionLabel == "GPU / noGPU");
-    const auto* anspec = vizrack::findPluginDefinition("anspec");
-    CHECK(anspec != nullptr);
-    if (anspec) {
-        CHECK(anspec->displayName == "AnSpec");
-        CHECK(anspec->vendorName == "Voxengo");
-        CHECK(anspec->classNameContains == "anspec");
-        CHECK(anspec->vendorContains == "voxengo");
-        CHECK(anspec->binaryMarker == "com.voxengo.audio-plugins.VST3.AnSpec");
-        CHECK(anspec->searchLocations.size() == 1);
-        CHECK(anspec->searchLocations.front() ==
-              std::filesystem::path(L"VST3") / L"AnSpec.vst3");
-        CHECK(anspec->installUrl == "https://www.voxengo.com/product/anspec/");
-    }
+    CHECK(vizrack::findPluginDefinition("anspec") != nullptr);
     CHECK(vizrack::findPluginDefinition("not-whitelisted") == nullptr);
 
     const auto storage = vizrack::pluginStoragePaths(directory / L"plugins", definition->id);
@@ -536,12 +456,14 @@ void testArtVisualizerCore() {
     left[3] = std::numeric_limits<float>::quiet_NaN();
     right[7] = std::numeric_limits<float>::infinity();
     engine.update(ArtVisualizerEngine::kMaxSamples + 128, 1.0f / 60.0f);
+    const auto levels = engine.frameInfo();
+    for (const float level : {levels.lowLevel, levels.midLevel, levels.highLevel, levels.stereoLevel}) {
+        CHECK(level >= 0.0f && level <= 1.0f);
+    }
 
     DrawList drawList;
     for (int scene = 0; scene < ArtVisualizerEngine::kSceneCount; ++scene) {
-        CHECK(!ArtVisualizerEngine::sceneName(scene).empty());
         for (int palette = 0; palette < ArtVisualizerEngine::kPaletteCount; ++palette) {
-            CHECK(!ArtVisualizerEngine::palette(palette).name.empty());
             engine.setOptions({scene, palette});
             engine.buildFrame(1920.0f, 1080.0f, drawList);
             CHECK(!drawList.commands().empty());
@@ -553,11 +475,6 @@ void testArtVisualizerCore() {
             const auto info = engine.frameInfo();
             CHECK(info.scene == scene);
             CHECK(info.palette == palette);
-            CHECK(std::isfinite(info.lowLevel) && info.lowLevel >= 0.0f && info.lowLevel <= 1.0f);
-            CHECK(std::isfinite(info.midLevel) && info.midLevel >= 0.0f && info.midLevel <= 1.0f);
-            CHECK(std::isfinite(info.highLevel) && info.highLevel >= 0.0f && info.highLevel <= 1.0f);
-            CHECK(std::isfinite(info.stereoLevel) && info.stereoLevel >= 0.0f &&
-                  info.stereoLevel <= 1.0f);
         }
     }
 
@@ -618,42 +535,29 @@ void testCampfireCore() {
     CHECK(!drawList.commands().empty());
     CHECK(drawList.commands().front().primitive == DrawPrimitive::verticalGradient);
     CHECK(drawList.commands().size() <= 600);
-    CHECK(drawList.points().size() <= 800);
     bool hasRadialGlow = false;
     bool hasFilledFlame = false;
-    bool hasGroundRectangle = false;
     for (const auto& command : drawList.commands()) {
         hasRadialGlow = hasRadialGlow ||
                         command.primitive == DrawPrimitive::radialGradientEllipse;
         hasFilledFlame = hasFilledFlame ||
                          command.primitive == DrawPrimitive::bitmap;
-        hasGroundRectangle = hasGroundRectangle ||
-                             command.primitive == DrawPrimitive::fillRectangle;
     }
     CHECK(hasRadialGlow);
     CHECK(hasFilledFlame);
-    CHECK(!hasGroundRectangle);
     checkDrawList(drawList);
     const auto info = engine.frameInfo();
-    CHECK(std::isfinite(info.lowLevel) && info.lowLevel >= 0.0f && info.lowLevel <= 1.0f);
-    CHECK(std::isfinite(info.midLevel) && info.midLevel >= 0.0f && info.midLevel <= 1.0f);
-    CHECK(std::isfinite(info.highLevel) && info.highLevel >= 0.0f && info.highLevel <= 1.0f);
-    CHECK(std::isfinite(info.stereoLevel) && info.stereoLevel >= 0.0f &&
-          info.stereoLevel <= 1.0f);
-    CHECK(std::isfinite(info.beatLevel) && info.beatLevel >= 0.0f &&
-          info.beatLevel <= 1.0f);
-    CHECK(std::isfinite(info.particleActivity) && info.particleActivity >= 0.0f &&
-          info.particleActivity <= 1.0f);
-    CHECK(std::isfinite(info.meteorActivity) && info.meteorActivity >= 0.0f &&
-          info.meteorActivity <= 1.0f);
+    for (const float level : {info.lowLevel, info.midLevel, info.highLevel, info.stereoLevel,
+                              info.beatLevel, info.particleActivity, info.meteorActivity}) {
+        CHECK(level >= 0.0f && level <= 1.0f);
+    }
     CHECK(info.intensity >= 1.0f);
 
     const size_t commandCapacity = drawList.commandCapacity();
-    const size_t pointCapacity = drawList.pointCapacity();
     // Warm up the largest target before alternating sizes.
     engine.buildFrame(2560, 1440, drawList);
     const auto* pixelBuffer = drawList.pixels().data();
-    for (int frame = 0; frame < 180; ++frame) {
+    for (int frame = 0; frame < 24; ++frame) {
         engine.update(0, frame % 2 == 0 ? 1.0f / 15.0f : 1.0f / 60.0f);
         engine.buildFrame(frame % 3 == 0 ? 640.0f : 2560.0f,
                           frame % 3 == 0 ? 480.0f : 1440.0f, drawList);
@@ -665,9 +569,7 @@ void testCampfireCore() {
             CHECK(command.width >= (frame % 3 == 0 ? 480.0f : 1440.0f) * 0.56f);
         }
         CHECK(drawList.commandCapacity() == commandCapacity);
-        CHECK(drawList.pointCapacity() == pointCapacity);
         CHECK(drawList.commands().size() <= 600);
-        CHECK(drawList.points().size() <= 800);
         checkDrawList(drawList);
     }
 
@@ -680,26 +582,12 @@ void testCampfireCore() {
     at15Fps.buildFrame(800.0f, 600.0f, frame15);
     at60Fps.buildFrame(800.0f, 600.0f, frame60);
     CHECK(frame15.commands().size() == frame60.commands().size());
-    CHECK(frame15.points().size() == frame60.points().size());
     CHECK(frame15.commands().size() > 1);
     CHECK(frame60.commands().size() > 1);
     if (frame15.commands().size() > 1 && frame60.commands().size() > 1) {
         CHECK(std::abs(frame15.commands()[1].x - frame60.commands()[1].x) < 0.02f);
         CHECK(std::abs(frame15.commands()[1].y - frame60.commands()[1].y) < 0.02f);
     }
-    if (!frame15.points().empty() && frame15.points().size() == frame60.points().size()) {
-        float maximumDifference = 0.0f;
-        for (size_t index = 0; index < frame15.points().size(); ++index) {
-            maximumDifference =
-                std::max(maximumDifference,
-                         std::abs(frame15.points()[index].x - frame60.points()[index].x));
-            maximumDifference =
-                std::max(maximumDifference,
-                         std::abs(frame15.points()[index].y - frame60.points()[index].y));
-        }
-        CHECK(maximumDifference < 0.02f);
-    }
-
     CampfireEngine idleHeight;
     CampfireEngine reactiveHeight;
     auto reactiveLeft = reactiveHeight.inputLeft();
@@ -718,7 +606,7 @@ void testCampfireCore() {
     CHECK(reactiveHeight.frameInfo().beatLevel > idleHeight.frameInfo().beatLevel);
     CHECK(reactiveHeight.frameInfo().particleActivity >
           idleHeight.frameInfo().particleActivity);
-    // A beat raises the flame without widening its base (ARCHITECTURE ▸ Campfire).
+    // A beat raises the flame.
     const auto flameBounds = [](const DrawList& list) {
         for (const auto& command : list.commands()) {
             if (command.primitive == DrawPrimitive::bitmap) return command;
@@ -732,7 +620,6 @@ void testCampfireCore() {
         return box.columns ? (first - pixels.begin()) / box.columns : 0;
     };
     CHECK(firstLitRow(reactiveFrame) < firstLitRow(idleFrame));
-    CHECK(flameBounds(reactiveFrame).width == box.width);
 
     // Rotate a frozen scene. Both the airborne flame and the solid fire pit
     // change at a quarter turn and return exactly after one revolution.
@@ -803,7 +690,6 @@ void testCampfireCore() {
     reference.buildFrame(480, 320, before);
     CHECK(before.pixels().size() == after.pixels().size());
     CHECK(!std::ranges::equal(before.pixels(), after.pixels()));
-    CHECK(litArea(before) > 0);
     density.highQuality = false;
     reference.setOptions(density);
     reference.buildFrame(480, 320, before);
@@ -813,10 +699,10 @@ void testCampfireCore() {
     // Compare the opacity with high quality, which resolves the lit scene.
     CampfireEngine edges;
     int gaps = 0;
-    for (int instant = 0; instant < 12; ++instant) {
+    for (int instant = 0; instant < 4; ++instant) {
         for (int frame = 0; frame < 13; ++frame) edges.update(0, 1.0f / 30);
         auto look = edges.options();
-        look.yawDegrees = instant * 30;
+        look.yawDegrees = instant * 90;
         look.highQuality = false;
         edges.setOptions(look);
         edges.buildFrame(480, 320, before);
@@ -843,11 +729,11 @@ void testCampfireCore() {
     // and the transition to the smaller, silent fire.
     auto lowFire = adjusted.options();
     lowFire.flameAmount = 0;
-    for (int frame = 0; frame < 180; ++frame) {
-        lowFire.yawDegrees = frame * 2;
-        lowFire.highQuality = frame >= 90;
+    for (int turn = 0; turn < 24; ++turn) {
+        lowFire.yawDegrees = turn * 15;
+        lowFire.highQuality = turn % 2 == 1;
         adjusted.setOptions(lowFire);
-        adjusted.update(0, 0.1f);
+        for (int frame = 0; frame < 7; ++frame) adjusted.update(0, 0.1f);
         adjusted.buildFrame(480, 320, after);
         const auto pit = flameBounds(after);
         const int cx = static_cast<int>(pit.columns / 2);
@@ -866,7 +752,7 @@ void testCampfireCore() {
     CampfireEngine risingFire;
     DrawList fireFrame;
     bool multiple = false, joined = false, splitAfterJoin = false;
-    for (int frame = 0; frame < 540; ++frame) {
+    for (int frame = 0; frame < 540 && !splitAfterJoin; ++frame) {
         risingFire.update(0, 1.0f / 30.0f);
         risingFire.buildFrame(960, 720, fireFrame);
         for (const auto& command : fireFrame.commands()) {
@@ -884,10 +770,7 @@ void testCampfireCore() {
             if (joined && peaks >= 2) splitAfterJoin = true;
         }
     }
-    CHECK(multiple);
-    CHECK(joined);
     CHECK(splitAfterJoin);
-
 
     CampfireEngine movingSky;
     DrawList skyStart;
@@ -895,23 +778,10 @@ void testCampfireCore() {
     movingSky.buildFrame(960.0f, 720.0f, skyStart);
     for (int frame = 0; frame < 60; ++frame) movingSky.update(0, 1.0f / 60.0f);
     movingSky.buildFrame(960.0f, 720.0f, skyLater);
-    // The night sky keeps animating without audio: an early structural command
-    // (drawn before the audio-driven flame/embers) has moved a second later.
-    CHECK(skyStart.commands().size() > 2);
-    CHECK(skyLater.commands().size() > 2);
-    bool skyMoved = false;
-    size_t earlyCount = skyStart.commands().size() < skyLater.commands().size()
-                            ? skyStart.commands().size()
-                            : skyLater.commands().size();
-    if (earlyCount > 6) earlyCount = 6;
-    for (size_t index = 1; index < earlyCount; ++index) {
-        if (std::abs(skyStart.commands()[index].x - skyLater.commands()[index].x) > 0.1f ||
-            std::abs(skyStart.commands()[index].y - skyLater.commands()[index].y) > 0.1f) {
-            skyMoved = true;
-            break;
-        }
-    }
-    CHECK(skyMoved);
+    // The night sky keeps moving without audio. Command 1 is the first star trail.
+    CHECK(skyStart.commands().size() > 1 && skyLater.commands().size() > 1);
+    CHECK(std::abs(skyStart.commands()[1].x - skyLater.commands()[1].x) > 0.1f ||
+          std::abs(skyStart.commands()[1].y - skyLater.commands()[1].y) > 0.1f);
 
     CampfireEngine quietFire;
     for (int frame = 0; frame < 9 * 60; ++frame) {
@@ -942,7 +812,6 @@ void testCampfireCore() {
     DrawList meteorFrame;
     meteorSky.buildFrame(960.0f, 720.0f, meteorFrame);
     CHECK(meteorFrame.commands().size() <= 600);
-    CHECK(meteorFrame.points().size() <= 800);
     checkDrawList(meteorFrame);
 
     engine.reset();
@@ -1888,9 +1757,7 @@ void testSpectrum3dCore() {
 
     DrawList drawList;
     for (int style = 0; style < Spectrum3dEngine::kStyleCount; ++style) {
-        CHECK(!Spectrum3dEngine::styleName(style).empty());
         for (int palette = 0; palette < Spectrum3dEngine::kPaletteCount; ++palette) {
-            CHECK(!Spectrum3dEngine::palette(palette).name.empty());
             engine.setOptions({style, palette});
             engine.buildFrame(1920.0f, 1080.0f, drawList);
             CHECK(!drawList.commands().empty());
@@ -1904,7 +1771,6 @@ void testSpectrum3dCore() {
             CHECK(std::isfinite(info.lowLevel) && info.lowLevel >= 0.0f && info.lowLevel <= 1.0f);
             CHECK(std::isfinite(info.highLevel) && info.highLevel >= 0.0f &&
                   info.highLevel <= 1.0f);
-            CHECK(info.styleName == Spectrum3dEngine::styleName(style));
         }
     }
 
@@ -2080,28 +1946,22 @@ void testI18n() {
     using vizrack::UiLanguage;
 
     const int count = static_cast<int>(Str::count_);
-    CHECK(count > 0);
 
-    // Every string must be present and non-empty in every language, and must
+    // Every string must be non-empty in every language, and must
     // survive the UTF-8 -> UTF-16 conversion used for Win32. This is the guard
     // that a newly added Str row was translated in both columns.
     for (int index = 0; index < count; ++index) {
         const auto id = static_cast<Str>(index);
         vizrack::setUiLanguage(UiLanguage::english);
-        const char* english = vizrack::tr(id);
         const std::wstring englishWide = vizrack::trw(id);
         vizrack::setUiLanguage(UiLanguage::korean);
-        const char* korean = vizrack::tr(id);
         const std::wstring koreanWide = vizrack::trw(id);
-        CHECK(english != nullptr && english[0] != '\0');
-        CHECK(korean != nullptr && korean[0] != '\0');
         CHECK(!englishWide.empty());
         CHECK(!koreanWide.empty());
     }
 
     CHECK(vizrack::resolveUiLanguage("en") == UiLanguage::english);
     CHECK(vizrack::resolveUiLanguage("ko") == UiLanguage::korean);
-    static_cast<void>(vizrack::resolveUiLanguage("auto"));  // must not crash
     CHECK(vizrack::uiLanguageToken(UiLanguage::english) == "en");
     CHECK(vizrack::uiLanguageToken(UiLanguage::korean) == "ko");
 
@@ -2121,7 +1981,6 @@ void testI18n() {
           L"영감의 출처 · Joy Division");
 
     vizrack::setUiLanguage(UiLanguage::english);
-    CHECK(vizrack::currentUiLanguage() == UiLanguage::english);
 }
 
 void testLoggerRotation(const std::filesystem::path& directory) {

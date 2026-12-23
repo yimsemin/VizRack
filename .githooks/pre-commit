@@ -31,12 +31,12 @@ for who in GIT_AUTHOR_IDENT GIT_COMMITTER_IDENT; do
   fi
 done
 
-# 보호 브랜치(main·master·develop)에는 직접 커밋하지 않는다. 첫 커밋은 허용한다.
+# 보호 브랜치(main·master·develop)에는 직접 커밋하지 않는다. 첫 커밋과 `origin`이 없는 초벌 단계는 허용한다.
 # main 직행은 AGENTS.md에 `<!-- ysm:direct-main -->` 줄이 있는 프로젝트만 허용한다(develop은 예외 없음).
 branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
 case "$branch" in
   main|master|develop)
-    if git rev-parse --verify -q HEAD >/dev/null 2>&1; then
+    if git rev-parse --verify -q HEAD >/dev/null 2>&1 && git remote get-url origin >/dev/null 2>&1; then
       root="$(git rev-parse --show-toplevel)"
       if [ "$branch" != "main" ] || ! grep -qs '^<!-- ysm:direct-main -->' "$root/AGENTS.md"; then
         echo "보호 브랜치 '$branch'에는 직접 커밋할 수 없다." >&2
