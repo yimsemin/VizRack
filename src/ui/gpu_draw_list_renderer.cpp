@@ -122,6 +122,20 @@ bool GpuDrawListRenderer::draw(const builtin::DrawList& list) {
         auto* stroke = command.roundStroke ? round_.Get() : nullptr;
         brush_->SetColor(rgba(command.primary));
         switch (command.primitive) {
+            case DrawPrimitive::bitmap: {
+                const auto size = D2D1::SizeU(command.columns, command.rows);
+                if (!bitmap_ || bitmap_->GetPixelSize().width != size.width ||
+                    bitmap_->GetPixelSize().height != size.height) {
+                    const auto props = D2D1::BitmapProperties(D2D1::PixelFormat(
+                        DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+                    if (FAILED(target_->CreateBitmap(size, props, &bitmap_))) return false;
+                }
+                const auto* data = list.pixels().data() + command.pixelOffset;
+                if (FAILED(bitmap_->CopyFromMemory(nullptr, data, size.width * 4))) return false;
+                target_->DrawBitmap(bitmap_.Get(), D2D1::RectF(command.x, command.y,
+                    command.x + command.width, command.y + command.height));
+                break;
+            }
             case DrawPrimitive::verticalGradient: {
                 auto* gradient = verticalBrush(command.primary, command.secondary);
                 if (!gradient) return false;

@@ -18,6 +18,11 @@ struct CampfireOptions {
     int starResponse{40};
     int particleAmount{60};
     int particleIntensity{50};
+    int yawDegrees{};
+    int flameSpeed{50};
+    int flameMerge{50};
+    int flameAmount{50};
+    bool highQuality{};
 };
 
 namespace builtin {
@@ -49,7 +54,7 @@ public:
     std::span<float> inputLeft() noexcept { return left_; }
     std::span<float> inputRight() noexcept { return right_; }
     void update(size_t sampleCount, float frameSeconds = 1.0f / 60.0f) noexcept;
-    void reset() noexcept;
+    void reset(uint32_t ignitionSeed = 0) noexcept;
 
     void buildFrame(float width, float height, DrawList& output);
     CampfireFrameInfo frameInfo() const noexcept;
@@ -82,12 +87,8 @@ private:
     void drawFirePit(DrawList& output, float centerX, float baseY,
                      float flameHeight, float extent);
     float flameIntensity() const noexcept;
-    void drawFlames(DrawList& output, float centerX, float baseY,
-                    float flameHeight, float extent);
     void drawEmbers(DrawList& output, float centerX, float baseY,
                     float flameHeight, float extent) const;
-    void addFlameTongue(DrawList& output, float centerX, float baseY,
-                        float height, float halfWidth, float seed, Color value);
 
     std::array<float, kMaxSamples> left_{};
     std::array<float, kMaxSamples> right_{};
@@ -107,6 +108,8 @@ private:
     float quietSeconds_{};
     float fireScale_{1.0f};
     float time_{};
+    float ignitionTime_{};
+    uint32_t ignitionSeed_{};
     float starRotation_{};
     float meteorCountdown_{52.0f};
     float meteorAge_{};
@@ -123,7 +126,11 @@ private:
     std::array<float, kStarCount> starPulses_{};
     std::array<float, kStarCount> starPulseDelays_{};
     std::array<float, kStarCount> starPendingPulses_{};
-    std::vector<Point> scratch_;
+    std::vector<uint32_t> solidPixels_;
+    std::vector<float> solidDepth_;
+    std::vector<float> depth_;
+    std::vector<float> heat_;
+    std::vector<float> openHeat_;
     CampfireOptions options_;
 };
 

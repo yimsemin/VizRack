@@ -68,6 +68,19 @@ mean absolute RGB error was 0.24 for Campfire and 0.22–0.51 across all
 36 art scene/palette pairs. The same visible-window and hardware checks
 remain outstanding as for the spectrum baseline.
 
+The Campfire rows predate its fire pit bitmap. The table below times
+`CampfireEngine::buildFrame` alone in the current scene, with default options,
+a 20° angle and no audio. Each value is the median of 25 calls on the same
+frame, after 75 silent updates of 1/30 second. Measured 2026-12-23 on the same
+PC with MSVC `/O2`. Paint time and process CPU use of the current scene are
+unmeasured.
+
+| Pixels | Standard | High quality |
+| --- | ---: | ---: |
+| 960×540 | 1.09 ms | 1.63 ms |
+| 1920×1080 | 3.43 ms | 5.59 ms |
+| 3840×2160 | 13.50 ms | 23.37 ms |
+
 ## Direct2D allocation and wheel-save comparison
 
 Use the same Release x64 compiler and Direct2D device for both builds. Use a

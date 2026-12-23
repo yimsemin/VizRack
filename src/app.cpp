@@ -162,7 +162,12 @@ bool App::initialize(std::string& error) {
          settings_.campfireStarBrightness,
          settings_.campfireStarResponse,
          settings_.campfireParticleAmount,
-         settings_.campfireParticleIntensity},
+         settings_.campfireParticleIntensity,
+         settings_.campfireYawDegrees,
+         settings_.campfireFlameSpeed,
+         settings_.campfireFlameMerge,
+         settings_.campfireFlameAmount,
+         settings_.campfireHighQuality},
         settings_.campfireGpu,
         [this](const CampfireOptions& options, bool gpu) {
             settings_.campfireGpu = gpu;
@@ -172,6 +177,11 @@ bool App::initialize(std::string& error) {
             settings_.campfireStarResponse = options.starResponse;
             settings_.campfireParticleAmount = options.particleAmount;
             settings_.campfireParticleIntensity = options.particleIntensity;
+            settings_.campfireYawDegrees = options.yawDegrees;
+            settings_.campfireFlameSpeed = options.flameSpeed;
+            settings_.campfireFlameMerge = options.flameMerge;
+            settings_.campfireFlameAmount = options.flameAmount;
+            settings_.campfireHighQuality = options.highQuality;
             saveSettingsNow();
         });
     starGuitar_.configure(
