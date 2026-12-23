@@ -10,8 +10,8 @@ following behavior.
 - Art-visualizer low/mid/high-band and stereo response computation.
 - Campfire beat/frequency response, ten-second silence decay, rising turbulence,
   lifetime-based embers, star trails around one shared celestial rotation axis, a
-  shooting star roughly once per minute, and the stone ring and logs seen from a
-  fixed raised viewpoint.
+  shooting star roughly once per minute, and a horizontally rotating view of the
+  fire pit at a fixed elevation. Glowing gas, logs and stones share a depth buffer.
 - 3D spectrum: the hand-written 1024-point FFT, 40 logarithmic bands, the 72-slot
   time-history buffer, frame-time-based slice advance, the quarter-view
   perspective surface (`CLASSIC CASCADE`) and the non-fading hidden-line ridge
@@ -170,8 +170,9 @@ average and does not send equalization to the audio device.
 ## The `DrawList` contract
 
 The current commands are a vertical gradient, a radial ellipse gradient, a line,
-a polyline, an arc, a filled or outlined ellipse, a filled or outlined polygon
-and a filled rectangle. Commands carry only coordinate and colour data and hold
+a polyline, an arc, a filled or outlined ellipse, a filled or outlined polygon,
+a filled rectangle and a premultiplied ARGB bitmap. Bitmap rows run top to
+bottom in a reusable pixel buffer owned by the draw list. Commands hold
 no GDI+ or Canvas objects. For the radial ellipse gradient, `primary` is the
 centre colour and `secondary` is the edge colour. Text stays in the adapter
 because it is close to menu and status display and to localization.
@@ -205,17 +206,28 @@ To keep runtime cost down, this split follows these principles:
 - Art-scene decay and phase advance use the measured frame interval, so behaviour
   differs less across refresh rates.
 - Campfire's natural motion and decay also use the measured frame interval, and
-  the flame polygon and ember counts have fixed ceilings. Embers update lifetime
+  the fire pit bitmap follows the shorter client edge up to 4320 pixels.
+  Stones and logs use four samples per pixel in the lower part of the scene.
+  Partly covered edge pixels blend in the flame behind them.
+  Optional high quality extends that sampling to the flames, uses four times
+  the segments per tongue and resolves occlusion before averaging the samples.
+  Short overlapping flames keep the centre lit even at minimum flame amount.
+  Each attachment supplies a fresh ignition seed. Successive flames start
+  at different angles and distances from the centre. A nearby
+  flame can join the same rising path. The logs and a single ring of
+  separate stones occlude the fire according to their depth.
+  Embers update lifetime
   and velocity in a fixed array; the stars share one deterministic elliptical
   rotation transform and delayed pulses held in a fixed array. The shooting star
   is likewise reserved as a single fixed state, so no new container is allocated
   per frame.
 
 This core does not run in the audio callback; it runs at UI refresh time. Because
-both the sample count and the shape count are bounded, CPU and memory use do not
-grow without limit as the window grows or the process runs longer. The heaviest
-current scene is `PULSE MATRIX`, which emits roughly 1,000 shape commands; it is
-tested to stay within the reserved capacity even in a large window.
+the sample count, shape count and bitmap size are bounded, CPU and memory use do
+not grow without limit as the window grows or the process runs longer. Campfire's
+bitmap cost rises with the window up to its size limit. `PULSE MATRIX` emits the
+most shape commands, roughly 1,000; it is tested to stay within the reserved
+capacity even in a large window.
 
 Compare renderer changes using the [rendering protocol](https://github.com/yimsemin/VizRack/blob/main/docs/verification.md#rendering-comparison).
 
@@ -235,10 +247,14 @@ Compare renderer changes using the [rendering protocol](https://github.com/yimse
 The field names and meanings of persisted settings must also be shared by both
 adapters. The browser storage format itself may differ, but the option structs
 and defaults passed to the engine must follow the shared headers. Campfire's
-flame response, star travel speed, star idle brightness, star music response and
+flame response, amount, speed, merging, star travel speed, star idle brightness, star music response and
 ember amount and intensity are all 0–100 values in `CampfireOptions`,
 range-corrected by the engine. The flame-response default is 20; the previous
-strong response corresponds to about 80.
+strong response corresponds to about 80. Both `flameSpeed` and `flameMerge`
+default to 50. `flameAmount` selects 4–19 ignition sites, with 9 at the default
+of 50. Speed scales ignition and decay from half to double speed.
+Merging controls how far and how early adjacent flames converge. The engine wraps
+`yawDegrees` to 0–359°.
 
 ## Minimum work for a future web build
 

@@ -35,6 +35,7 @@ private:
     D2D1_PRESENT_OPTIONS options_;
     Microsoft::WRL::ComPtr<ID2D1Factory> factory_;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> target_;
+    Microsoft::WRL::ComPtr<ID2D1Bitmap> bitmap_;
     Microsoft::WRL::ComPtr<ID2D1StrokeStyle> round_;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
     Microsoft::WRL::ComPtr<ID2D1GdiInteropRenderTarget> overlay_;

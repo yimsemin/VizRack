@@ -47,6 +47,9 @@ private:
     std::chrono::steady_clock::time_point lastUpdate_{};
     OptionsChangedCallback optionsChanged_;
     bool showOverlay_{true};
+    bool dragging_{};
+    int dragX_{};
+    int dragYaw_{};
 };
 
 } // namespace vizrack

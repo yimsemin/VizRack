@@ -93,6 +93,14 @@ void testSettings(const std::filesystem::path& directory) {
     original.campfireStarResponse = 80;
     original.campfireParticleAmount = 90;
     original.campfireParticleIntensity = 60;
+    original.campfireYawDegrees = 315;
+    CHECK(original.campfireFlameSpeed == 50);
+    CHECK(original.campfireFlameMerge == 50);
+    original.campfireFlameSpeed = 20;
+    original.campfireFlameMerge = 90;
+    CHECK(original.campfireFlameAmount == 50 && !original.campfireHighQuality);
+    original.campfireFlameAmount = 80;
+    original.campfireHighQuality = true;
     original.spectrum3dPalette = 3;
     CHECK(original.oscilloscopeGpu);
     CHECK(original.starGuitarGpu);
@@ -145,6 +153,11 @@ void testSettings(const std::filesystem::path& directory) {
     CHECK(loaded.value.campfireStarResponse == 80);
     CHECK(loaded.value.campfireParticleAmount == 90);
     CHECK(loaded.value.campfireParticleIntensity == 60);
+    CHECK(loaded.value.campfireYawDegrees == 315);
+    CHECK(loaded.value.campfireFlameSpeed == 20);
+    CHECK(loaded.value.campfireFlameMerge == 90);
+    CHECK(loaded.value.campfireFlameAmount == 80);
+    CHECK(loaded.value.campfireHighQuality);
     CHECK(loaded.value.spectrum3dPalette == 3);
     CHECK(!loaded.value.oscilloscopeGpu);
     CHECK(!loaded.value.starGuitarGpu);
@@ -461,6 +474,10 @@ void checkDrawList(const vizrack::builtin::DrawList& drawList) {
         CHECK(std::isfinite(command.y2));
         CHECK(std::isfinite(command.startAngle));
         CHECK(std::isfinite(command.sweepAngle));
+        if (command.primitive == vizrack::builtin::DrawPrimitive::bitmap) {
+            CHECK(command.columns && command.rows);
+            CHECK(command.pixelOffset + size_t{command.columns} * command.rows <= drawList.pixels().size());
+        }
         if (command.primitive == vizrack::builtin::DrawPrimitive::polyline ||
             command.primitive == vizrack::builtin::DrawPrimitive::fillPolygon ||
             command.primitive == vizrack::builtin::DrawPrimitive::strokePolygon) {
@@ -568,7 +585,10 @@ void testCampfireCore() {
     using vizrack::builtin::DrawPrimitive;
 
     CampfireEngine engine;
-    engine.setOptions({-1, 101, -20, 140, -50, 120});
+    CHECK(engine.options().flameSpeed == 50);
+    CHECK(engine.options().flameMerge == 50);
+    CHECK(engine.options().flameAmount == 50 && !engine.options().highQuality);
+    engine.setOptions({-1, 101, -20, 140, -50, 120, 0, -10, 110, 120});
     const auto normalized = engine.options();
     CHECK(normalized.flameResponse == 0);
     CHECK(normalized.starSpeed == 100);
@@ -576,6 +596,9 @@ void testCampfireCore() {
     CHECK(normalized.starResponse == 100);
     CHECK(normalized.particleAmount == 0);
     CHECK(normalized.particleIntensity == 100);
+    CHECK(normalized.flameSpeed == 0);
+    CHECK(normalized.flameMerge == 100);
+    CHECK(normalized.flameAmount == 100);
     engine.setOptions(CampfireOptions{});
     engine.setSampleRate(96000);
     engine.setSampleRate(1);
@@ -603,7 +626,7 @@ void testCampfireCore() {
         hasRadialGlow = hasRadialGlow ||
                         command.primitive == DrawPrimitive::radialGradientEllipse;
         hasFilledFlame = hasFilledFlame ||
-                         command.primitive == DrawPrimitive::fillPolygon;
+                         command.primitive == DrawPrimitive::bitmap;
         hasGroundRectangle = hasGroundRectangle ||
                              command.primitive == DrawPrimitive::fillRectangle;
     }
@@ -627,10 +650,20 @@ void testCampfireCore() {
 
     const size_t commandCapacity = drawList.commandCapacity();
     const size_t pointCapacity = drawList.pointCapacity();
+    // Warm up the largest target before alternating sizes.
+    engine.buildFrame(2560, 1440, drawList);
+    const auto* pixelBuffer = drawList.pixels().data();
     for (int frame = 0; frame < 180; ++frame) {
         engine.update(0, frame % 2 == 0 ? 1.0f / 15.0f : 1.0f / 60.0f);
         engine.buildFrame(frame % 3 == 0 ? 640.0f : 2560.0f,
                           frame % 3 == 0 ? 480.0f : 1440.0f, drawList);
+        CHECK(pixelBuffer == drawList.pixels().data());
+        for (const auto& command : drawList.commands()) {
+            if (command.primitive != DrawPrimitive::bitmap) continue;
+            CHECK(command.width == command.columns);
+            CHECK(command.height == command.rows);
+            CHECK(command.width >= (frame % 3 == 0 ? 480.0f : 1440.0f) * 0.56f);
+        }
         CHECK(drawList.commandCapacity() == commandCapacity);
         CHECK(drawList.pointCapacity() == pointCapacity);
         CHECK(drawList.commands().size() <= 600);
@@ -686,35 +719,175 @@ void testCampfireCore() {
     CHECK(reactiveHeight.frameInfo().particleActivity >
           idleHeight.frameInfo().particleActivity);
     // A beat raises the flame without widening its base (ARCHITECTURE ▸ Campfire).
-    // Measure the tallest filled polygon rather than a fixed vertex count.
-    struct FillBox {
-        float width;
-        float height;
-    };
-    const auto tallestFill = [](const DrawList& list) -> FillBox {
-        float bestSpan = -1.0f;
-        FillBox box{0.0f, 0.0f};
+    const auto flameBounds = [](const DrawList& list) {
         for (const auto& command : list.commands()) {
-            if (command.primitive != DrawPrimitive::fillPolygon) continue;
-            float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
-            for (const auto& point :
-                 list.points().subspan(command.points.offset, command.points.count)) {
-                minX = std::min(minX, point.x);
-                minY = std::min(minY, point.y);
-                maxX = std::max(maxX, point.x);
-                maxY = std::max(maxY, point.y);
-            }
-            if (maxY - minY > bestSpan) {
-                bestSpan = maxY - minY;
-                box = {maxX - minX, maxY - minY};
+            if (command.primitive == DrawPrimitive::bitmap) return command;
+        }
+        return vizrack::builtin::DrawCommand{};
+    };
+    const auto box = flameBounds(idleFrame);
+    const auto firstLitRow = [&](const DrawList& list) {
+        const auto pixels = list.pixels();
+        const auto first = std::ranges::find_if(pixels, [](uint32_t p) { return (p >> 24) >= 128; });
+        return box.columns ? (first - pixels.begin()) / box.columns : 0;
+    };
+    CHECK(firstLitRow(reactiveFrame) < firstLitRow(idleFrame));
+    CHECK(flameBounds(reactiveFrame).width == box.width);
+
+    // Rotate a frozen scene. Both the airborne flame and the solid fire pit
+    // change at a quarter turn and return exactly after one revolution.
+    auto view = idleHeight.options();
+    view.yawDegrees = -90;
+    idleHeight.setOptions(view);
+    CHECK(idleHeight.options().yawDegrees == 270);
+    DrawList rotated;
+    idleHeight.buildFrame(960, 720, rotated);
+    const size_t horizon = box.columns * (box.rows / 2);
+    CHECK(!std::ranges::equal(idleFrame.pixels().first(horizon), rotated.pixels().first(horizon)));
+    CHECK(!std::ranges::equal(idleFrame.pixels().subspan(horizon), rotated.pixels().subspan(horizon)));
+    view.yawDegrees = 360;
+    idleHeight.setOptions(view);
+    idleHeight.buildFrame(960, 720, rotated);
+    CHECK(idleHeight.options().yawDegrees == 0);
+    CHECK(std::ranges::equal(idleFrame.pixels(), rotated.pixels()));
+    for (const uint32_t pixel : idleFrame.pixels()) {
+        const auto alpha = pixel >> 24;
+        CHECK((pixel & 255u) <= alpha && ((pixel >> 8) & 255u) <= alpha &&
+              ((pixel >> 16) & 255u) <= alpha);
+    }
+
+    // Changing speed preserves the current frame, then advances ignition
+    // independently of the sky. Merging affects a live pair immediately.
+    CampfireEngine adjusted;
+    CampfireEngine reference;
+    DrawList before, after;
+    auto motion = adjusted.options();
+    bool mergeChanged = false;
+    for (int i = 0; i < 30; ++i) {
+        adjusted.update(0, 1.0f / 30);
+        reference.update(0, 1.0f / 30);
+        adjusted.buildFrame(480, 320, before);
+        motion.flameMerge = 0;
+        adjusted.setOptions(motion);
+        adjusted.buildFrame(480, 320, after);
+        mergeChanged |= !std::ranges::equal(before.pixels(), after.pixels());
+        adjusted.setOptions({});
+    }
+    CHECK(mergeChanged);
+    motion.flameMerge = 50;
+    motion.flameSpeed = 100;
+    adjusted.setOptions(motion);
+    adjusted.buildFrame(480, 320, after);
+    CHECK(std::ranges::equal(before.pixels(), after.pixels()));
+    adjusted.update(0, 0.1f);
+    reference.update(0, 0.1f);
+    adjusted.buildFrame(480, 320, after);
+    reference.buildFrame(480, 320, before);
+    CHECK(!std::ranges::equal(before.pixels(), after.pixels()));
+    CHECK(before.commands()[1].x == after.commands()[1].x);
+
+    // Compare the same instant with more ignition sites, then switch quality
+    // without changing the output dimensions or advancing the simulation.
+    const auto litArea = [](const DrawList& list) {
+        return std::ranges::count_if(list.pixels(), [](uint32_t p) {
+            return (p >> 24) >= 128 && ((p >> 16) & 255u) >= 200;
+        });
+    };
+    auto density = reference.options();
+    density.flameAmount = 100;
+    reference.setOptions(density);
+    reference.buildFrame(480, 320, after);
+    CHECK(litArea(after) > litArea(before));
+    density.highQuality = true;
+    reference.setOptions(density);
+    reference.buildFrame(480, 320, before);
+    CHECK(before.pixels().size() == after.pixels().size());
+    CHECK(!std::ranges::equal(before.pixels(), after.pixels()));
+    CHECK(litArea(before) > 0);
+    density.highQuality = false;
+    reference.setOptions(density);
+    reference.buildFrame(480, 320, before);
+    CHECK(std::ranges::equal(before.pixels(), after.pixels()));
+
+    // Flames behind a log must show through its partly covered edge pixels.
+    // Compare the opacity with high quality, which resolves the lit scene.
+    CampfireEngine edges;
+    int gaps = 0;
+    for (int instant = 0; instant < 12; ++instant) {
+        for (int frame = 0; frame < 13; ++frame) edges.update(0, 1.0f / 30);
+        auto look = edges.options();
+        look.yawDegrees = instant * 30;
+        look.highQuality = false;
+        edges.setOptions(look);
+        edges.buildFrame(480, 320, before);
+        look.highQuality = true;
+        edges.setOptions(look);
+        edges.buildFrame(480, 320, after);
+        for (size_t i = 0; i < before.pixels().size(); ++i) {
+            if ((after.pixels()[i] >> 24) >= 250 && (before.pixels()[i] >> 24) < 200) ++gaps;
+        }
+    }
+    CHECK(gaps == 0);
+
+    // Fresh ignition sequences should vary, but the same seed must replay.
+    adjusted.reset(123u);
+    adjusted.buildFrame(480, 320, before);
+    adjusted.reset(456u);
+    adjusted.buildFrame(480, 320, after);
+    CHECK(!std::ranges::equal(before.pixels(), after.pixels()));
+    adjusted.reset(123u);
+    adjusted.buildFrame(480, 320, after);
+    CHECK(std::ranges::equal(before.pixels(), after.pixels()));
+
+    // At minimum amount, inspect the central fuel bed through a full turn
+    // and the transition to the smaller, silent fire.
+    auto lowFire = adjusted.options();
+    lowFire.flameAmount = 0;
+    for (int frame = 0; frame < 180; ++frame) {
+        lowFire.yawDegrees = frame * 2;
+        lowFire.highQuality = frame >= 90;
+        adjusted.setOptions(lowFire);
+        adjusted.update(0, 0.1f);
+        adjusted.buildFrame(480, 320, after);
+        const auto pit = flameBounds(after);
+        const int cx = static_cast<int>(pit.columns / 2);
+        const int cy = static_cast<int>(pit.rows) - 38;
+        int lit = 0;
+        for (int y = cy - 9; y <= cy + 1; ++y) {
+            for (int x = cx - 11; x < cx + 11; ++x) {
+                const auto pixel = after.pixels()[pit.pixelOffset + y * pit.columns + x];
+                if ((pixel >> 24) > 110 && ((pixel >> 16) & 255u) > 135) ++lit;
             }
         }
-        return box;
-    };
-    const FillBox idleBox = tallestFill(idleFrame);
-    const FillBox reactiveBox = tallestFill(reactiveFrame);
-    CHECK(reactiveBox.height > idleBox.height);
-    CHECK(std::abs(reactiveBox.width - idleBox.width) < 2.0f);
+        CHECK(lit >= 15);
+    }
+
+    // Count distinct tongues crossing the same height above the logs.
+    CampfireEngine risingFire;
+    DrawList fireFrame;
+    bool multiple = false, joined = false, splitAfterJoin = false;
+    for (int frame = 0; frame < 540; ++frame) {
+        risingFire.update(0, 1.0f / 30.0f);
+        risingFire.buildFrame(960, 720, fireFrame);
+        for (const auto& command : fireFrame.commands()) {
+            if (command.primitive != DrawPrimitive::bitmap || command.pixelOffset != 0) continue;
+            const auto row = fireFrame.pixels().subspan(
+                (command.rows / 2) * command.columns, command.columns);
+            int peaks = 0;
+            int run = 0;
+            for (const uint32_t pixel : row) {
+                run = (pixel >> 24) >= 128 ? run + 1 : 0;
+                if (run == 4) ++peaks;
+            }
+            if (peaks >= 3) multiple = true;
+            if (multiple && peaks == 1) joined = true;
+            if (joined && peaks >= 2) splitAfterJoin = true;
+        }
+    }
+    CHECK(multiple);
+    CHECK(joined);
+    CHECK(splitAfterJoin);
+
 
     CampfireEngine movingSky;
     DrawList skyStart;

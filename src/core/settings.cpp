@@ -197,6 +197,19 @@ SettingsLoadResult loadSettings(const std::filesystem::path& path) {
     if (auto value = readInt(json, "campfireParticleAmount")) {
         result.value.campfireParticleAmount = std::clamp(*value, 0, 100);
     }
+    if (auto value = readInt(json, "campfireFlameSpeed")) {
+        result.value.campfireFlameSpeed = std::clamp(*value, 0, 100);
+    }
+    if (auto value = readInt(json, "campfireFlameAmount")) {
+        result.value.campfireFlameAmount = std::clamp(*value, 0, 100);
+    }
+    if (auto value = readBool(json, "campfireHighQuality")) result.value.campfireHighQuality = *value;
+    if (auto value = readInt(json, "campfireFlameMerge")) {
+        result.value.campfireFlameMerge = std::clamp(*value, 0, 100);
+    }
+    if (auto value = readInt(json, "campfireYawDegrees")) {
+        result.value.campfireYawDegrees = *value;
+    }
     if (auto value = readInt(json, "campfireParticleIntensity")) {
         result.value.campfireParticleIntensity = std::clamp(*value, 0, 100);
     }
@@ -307,6 +320,11 @@ bool saveSettings(const std::filesystem::path& path, const Settings& settings, s
            << std::clamp(settings.campfireParticleAmount, 0, 100) << ",\n"
            << "  \"campfireParticleIntensity\": "
            << std::clamp(settings.campfireParticleIntensity, 0, 100) << ",\n"
+           << "  \"campfireFlameSpeed\": " << std::clamp(settings.campfireFlameSpeed, 0, 100) << ",\n"
+           << "  \"campfireFlameAmount\": " << std::clamp(settings.campfireFlameAmount, 0, 100) << ",\n"
+           << "  \"campfireHighQuality\": " << (settings.campfireHighQuality ? "true" : "false") << ",\n"
+           << "  \"campfireFlameMerge\": " << std::clamp(settings.campfireFlameMerge, 0, 100) << ",\n"
+           << "  \"campfireYawDegrees\": " << settings.campfireYawDegrees << ",\n"
            << "  \"starGuitarLowSensitivity\": "
            << std::clamp(settings.starGuitarLowSensitivity, 0, 100) << ",\n"
            << "  \"starGuitarMidSensitivity\": "

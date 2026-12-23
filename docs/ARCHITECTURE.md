@@ -180,11 +180,16 @@ direction. A beat schedules pulses for different subsets of stars with short del
 instead of flashing the whole sky at once. A deterministic random timer emits one brief
 shooting star roughly once per minute. After ten seconds without an audible signal the
 fire and its surrounding glow settle to a small idle state. The scene has no horizon or
-ground plane; a stone ring and split logs, seen from a fixed raised viewpoint, anchor
-the fire in the dark background, with flames layered between them.
-Right-click options control flame response, star speed/brightness/response and ember
+ground plane. Drag horizontally or press the left and right arrow keys to rotate
+the fire pit at a fixed elevation. The right-click menu offers 15° steps and a
+reset. Portable settings store the angle in `campfireYawDegrees`. The engine
+projects stones and logs into a depth buffer and integrates light from rising
+volumes of gas up to the nearest visible surface along each viewing ray.
+Right-click options control flame response, amount, growth and fade speed, merging,
+star speed/brightness/response and ember
 amount/intensity on a normalized 0–100 scale; those values are additive fields in the
-portable settings schema.
+portable settings schema. High quality is off by default. It smooths flame
+edges at the cost of extra processing and memory, especially at 4K.
 
 ### GPU rendering
 

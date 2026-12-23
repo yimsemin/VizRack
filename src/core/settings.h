@@ -36,6 +36,11 @@ struct Settings {
     int campfireStarResponse{40};
     int campfireParticleAmount{60};
     int campfireParticleIntensity{50};
+    int campfireYawDegrees{};
+    int campfireFlameSpeed{50};
+    int campfireFlameMerge{50};
+    int campfireFlameAmount{50};
+    bool campfireHighQuality{};
     int starGuitarLowSensitivity{50};
     int starGuitarMidSensitivity{50};
     int starGuitarTrebleSensitivity{50};

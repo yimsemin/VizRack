@@ -64,6 +64,15 @@ void GdiDrawListRenderer::render(HDC dc, const builtin::DrawList& list, float sc
     Gdiplus::SolidBrush solidBrush(Gdiplus::Color(0, 0, 0, 0));
     for (const auto& command : list.commands()) {
         switch (command.primitive) {
+            case builtin::DrawPrimitive::bitmap: {
+                // GDI+ requires a mutable pointer even for a read-only DrawImage source.
+                auto* data = const_cast<uint32_t*>(list.pixels().data() + command.pixelOffset);
+                Gdiplus::Bitmap bitmap(static_cast<INT>(command.columns), static_cast<INT>(command.rows),
+                                       static_cast<INT>(command.columns * 4), PixelFormat32bppPARGB,
+                                       reinterpret_cast<BYTE*>(data));
+                graphics.DrawImage(&bitmap, command.x, command.y, command.width, command.height);
+                break;
+            }
             case builtin::DrawPrimitive::verticalGradient: {
                 const Gdiplus::PointF top(command.x, command.y);
                 const Gdiplus::PointF bottom(command.x, command.y + command.height);

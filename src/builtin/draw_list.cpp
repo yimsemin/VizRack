@@ -16,6 +16,7 @@ DrawList::DrawList() {
 void DrawList::reset() noexcept {
     commands_.clear();
     points_.clear();
+    pixels_.clear();
 }
 
 PointRange DrawList::appendPoints(std::span<const Point> points) {
@@ -34,6 +35,25 @@ DrawCommand& DrawList::add(DrawPrimitive primitive, Color value) {
     command.primitive = primitive;
     command.primary = value;
     return command;
+}
+
+std::span<uint32_t> DrawList::addBitmap(float x, float y, float width, float height,
+                                         uint32_t columns, uint32_t rows) {
+    const size_t count = static_cast<size_t>(columns) * rows;
+    if (!columns || !rows || count > std::numeric_limits<uint32_t>::max() - pixels_.size()) {
+        throw std::length_error("invalid visualizer bitmap dimensions");
+    }
+    const auto offset = static_cast<uint32_t>(pixels_.size());
+    pixels_.resize(pixels_.size() + count);
+    auto& command = add(DrawPrimitive::bitmap, {});
+    command.x = x;
+    command.y = y;
+    command.width = width;
+    command.height = height;
+    command.pixelOffset = offset;
+    command.columns = columns;
+    command.rows = rows;
+    return std::span(pixels_).subspan(offset);
 }
 
 void DrawList::addVerticalGradient(float x, float y, float width, float height,

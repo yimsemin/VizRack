@@ -9,10 +9,18 @@ ZIP attached. How these notes are written and cut: `docs/RELEASE_NOTES_STYLE.md`
 
 ## [Unreleased]
 
+### Added
+
+- **Campfire rotation.** Drag sideways or press the left and right arrow keys to
+  walk around the fire. The options menu turns it in 15° steps and resets it.
+- **Campfire flame settings.** Choose how many flames burn, how quickly they grow
+  and fade, and how readily they merge. High quality draws smoother flame edges.
+
 ### Changed
 
-- **Campfire depth.** The campfire is seen from a raised viewpoint, with lit
-  stones and split logs around the flames.
+- **Campfire depth.** The campfire is a 3D scene seen from a raised viewpoint.
+  Flames rise between lit stones and split logs, join and part again, and start
+  differently each time the campfire opens.
 
 ### Fixed
 

@@ -23,6 +23,7 @@ struct PointRange {
 };
 
 enum class DrawPrimitive : uint8_t {
+    bitmap,
     verticalGradient,
     radialGradientEllipse,
     line,
@@ -52,6 +53,7 @@ struct DrawCommand {
     float startAngle{};
     float sweepAngle{};
     PointRange points{};
+    uint32_t pixelOffset{}, columns{}, rows{};
     bool roundStroke{};
 };
 
@@ -62,6 +64,10 @@ public:
     void reset() noexcept;
     PointRange appendPoints(std::span<const Point> points);
 
+    // Premultiplied 0xAARRGGBB, top row first. Write before adding another bitmap.
+    std::span<uint32_t> addBitmap(float x, float y, float width, float height,
+                                  uint32_t columns, uint32_t rows);
+    std::span<const uint32_t> pixels() const noexcept { return pixels_; }
     void addVerticalGradient(float x, float y, float width, float height,
                              Color top, Color bottom);
     void addRadialGradientEllipse(float x, float y, float width, float height,
@@ -90,6 +96,7 @@ private:
 
     std::vector<DrawCommand> commands_;
     std::vector<Point> points_;
+    std::vector<uint32_t> pixels_;
 };
 
 constexpr Color color(uint32_t rgb, uint8_t alpha = 255) noexcept {
