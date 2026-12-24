@@ -146,6 +146,12 @@ target_compile_definitions(VizRack PRIVATE
     VIZRACK_VERSION_PATCH=${PROJECT_VERSION_PATCH}
 )
 target_compile_options(VizRack PRIVATE /W4 /permissive- /EHsc /utf-8 /Zc:char8_t-)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+    # Keep the visualizer engines at full speed. Limit code expansion in the Windows host.
+    foreach(target IN ITEMS VizRack vizrack_core vizrack_reference_track)
+        target_compile_options(${target} PRIVATE "$<$<CONFIG:Release>:/Os;/Ob1;/Gw>")
+    endforeach()
+endif()
 target_link_libraries(VizRack PRIVATE
     vizrack_builtin_core
     vizrack_core
