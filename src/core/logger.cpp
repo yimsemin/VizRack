@@ -1,7 +1,8 @@
 #include "core/logger.h"
 
-#include <chrono>
-#include <format>
+#include <windows.h>
+
+#include <cstdio>
 #include <system_error>
 
 namespace vizrack {
@@ -41,8 +42,14 @@ bool Logger::open(const std::filesystem::path& directory, size_t maxBytes, unsig
 void Logger::log(LogLevel level, std::string_view message) {
     std::scoped_lock lock(mutex_);
     if (!available_) return;
-    const auto now = std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
-    const std::string line = std::format("{:%FT%T} [{}] {}\r\n", now, levelName(level), message);
+    SYSTEMTIME now{};
+    GetSystemTime(&now);
+    char prefix[48];
+    std::snprintf(prefix, sizeof(prefix), "%04hu-%02hu-%02huT%02hu:%02hu:%02hu.%03hu [%s] ",
+                  now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+                  now.wMilliseconds, levelName(level));
+    std::string line(prefix);
+    line.append(message).append("\r\n");
     rotateIfNeeded(line.size());
     stream_.write(line.data(), static_cast<std::streamsize>(line.size()));
     stream_.flush();
